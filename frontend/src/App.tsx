@@ -1,7 +1,7 @@
-
 import { useEffect, useState } from "react";
 import {
   Link,
+  NavLink,
   Navigate,
   Route,
   Routes,
@@ -20,6 +20,11 @@ import {
 
 import { Team } from "./api/teams";
 import LoginPage from "./pages/LoginPage";
+import CreateEmployeePage from "./pages/CreateEmployeePage";
+import EditEmployeePage from "./pages/EditEmployeePage";
+import EmployeeDetailsPage from "./pages/EmployeeDetailsPage";
+import EmployeesPage from "./pages/EmployeesPage";
+import MyProfilePage from "./pages/MyProfilePage";
 import CreateTeamPage from "./pages/CreateTeamPage";
 import EditTeamPage from "./pages/EditTeamPage";
 import TeamDetailsPage from "./pages/TeamDetailsPage";
@@ -96,6 +101,12 @@ function App() {
         <button onClick={handleLogout}>Logout</button>
       </div>
 
+      <nav className="main-nav" aria-label="Main">
+        <NavLink to="/teams">Teams</NavLink>
+        <NavLink to="/employees">Employees</NavLink>
+        <NavLink to="/my-profile">My profile</NavLink>
+      </nav>
+
       <Routes>
         <Route path="/" element={<Navigate to="/teams" replace />} />
         <Route path="/login" element={<Navigate to="/teams" replace />} />
@@ -114,6 +125,15 @@ function App() {
           path="/teams/:teamId/edit"
           element={<EditTeamPage user={demoUser} />}
         />
+        {/* Employee Management (Member 3) */}
+        <Route path="/employees" element={<EmployeesPage user={demoUser} />} />
+        <Route path="/employees/new" element={<CreateEmployeePage user={demoUser} />} />
+        <Route
+          path="/employees/:employeeId"
+          element={<EmployeeDetailsPage key={`${user.role}-${user.employee_id}`} user={demoUser} />}
+        />
+        <Route path="/employees/:employeeId/edit" element={<EditEmployeePage user={demoUser} />} />
+        <Route path="/my-profile" element={<MyProfilePage key={`${user.role}-${user.employee_id}`} />} />
         <Route path="*" element={<PageNotFound />} />
       </Routes>
     </main>
