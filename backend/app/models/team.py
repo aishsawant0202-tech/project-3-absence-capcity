@@ -8,11 +8,13 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,6 +33,11 @@ class Team(Base):
         CheckConstraint(
             "min_required_fte >= 0",
             name="ck_teams_min_required_fte_non_negative",
+        ),
+         Index(
+            "uq_teams_name_normalized",
+            text("lower(trim(name))"),
+            unique=True,
         ),
     )
 
