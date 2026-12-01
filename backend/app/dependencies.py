@@ -6,7 +6,8 @@ Authorization checks the authenticated user's role and team membership.
 from dataclasses import dataclass
 
 import jwt
-from fastapi import Depends, Header
+from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -22,6 +23,13 @@ from app.models import (
 from app.security import decode_access_token
 
 
+# Declares a Bearer security scheme, so Swagger UI (/docs) shows an "Authorize" button
+# and sends `Authorization: Bearer <token>` on every request. A plain Header parameter
+# named "Authorization" is ignored by Swagger UI (OpenAPI rule), so it never reached us.
+# auto_error=False: we raise our own 401 in the contract's error format instead.
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
 @dataclass(frozen=True)
 class CurrentUser:
     role: SystemRole
@@ -30,15 +38,15 @@ class CurrentUser:
 
 
 def get_current_user(
-    authorization: str | None = Header(default=None),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> CurrentUser:
     """Return the authenticated caller using a JWT bearer token."""
 
-    if not authorization or not authorization.startswith("Bearer "):
+    if credentials is None or credentials.scheme.lower() != "bearer":
         raise ApiError(401, UNAUTHENTICATED, "Not logged in.")
 
-    token = authorization.removeprefix("Bearer ").strip()
+    token = credentials.credentials.strip()
 
     try:
         payload = decode_access_token(token)
@@ -86,7 +94,7 @@ def require_lead_of_team(
     """Use as `team: Team = Depends(require_lead_of_team)` on routes with a `{team_id}` path.
 
     404 NOT_FOUND for an unknown team (checked first), 403 FORBIDDEN unless the caller is
-    the Team Lead of exactly this team (team decision 19.11: only the lead edits / deactivates).
+    the Team Lead of exactly this team (team decision 19.11: only the lead edits the team).
     Returns the team, so the route does not load it again.
     """
     from app.services import team_service  # here, not at the top: team_service imports this module

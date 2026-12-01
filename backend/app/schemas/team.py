@@ -73,6 +73,15 @@ class TeamStatusUpdate(CamelModel):
     status: TeamStatus = Field(examples=["INACTIVE"])
 
 
+class TeamLeadUpdate(CamelModel):
+    """Request body for PATCH /api/v1/teams/{id}/lead (HR Admin only). A new lead is required:
+    a lead can be replaced but not removed, so an active team never ends up without one (M1-03)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    team_lead_employee_id: int = Field(examples=[7])
+
+
 class TeamRead(CamelModel):
     """Team as returned by the API."""
 

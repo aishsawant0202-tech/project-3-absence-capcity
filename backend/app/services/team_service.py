@@ -4,8 +4,18 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.dependencies import CurrentUser
-from app.errors import ALREADY_TEAM_LEAD, FORBIDDEN, NOT_FOUND, TEAM_NAME_TAKEN, ApiError
-from app.models import Employee, EmployeeStatus, SystemRole, Team, TeamStatus
+from app.errors import (
+    ALREADY_TEAM_LEAD,
+    FORBIDDEN,
+    LEAD_NOT_ELIGIBLE,
+    NOT_FOUND,
+    TEAM_HAS_ACTIVE_MEMBERS,
+    TEAM_HAS_NO_ACTIVE_LEAD,
+    TEAM_LEAD_REASSIGN_FIRST,
+    TEAM_NAME_TAKEN,
+    ApiError,
+)
+from app.models import AccountStatus, Employee, EmployeeStatus, SystemRole, Team, TeamStatus, UserAccount
 from app.schemas.team import TeamCreate, TeamUpdate
 
 
@@ -115,11 +125,114 @@ def update_team(db: Session, team: Team, data: TeamUpdate) -> Team:
 
 
 def set_status(db: Session, team: Team, new_status: TeamStatus) -> Team:
-    """Activate or deactivate a team. Teams are never deleted; members stay assigned.
+    """HR Admin closes (deactivates) or reopens (activates) a team (TM-08). Teams are never deleted.
 
+    Deactivating = the last step of a merge or closure:
+    - only when no active employee other than the lead is left -> else 409 TEAM_HAS_ACTIVE_MEMBERS
+      (HR moves the members to their new teams first; inactive employees may stay, they are history)
+    - the lead is released: the team has no lead any more and the lead's account role becomes
+      EMPLOYEE. They stay a member of the closed team until HR moves them or makes them lead elsewhere.
+    Activating needs an active lead -> 409 TEAM_HAS_NO_ACTIVE_LEAD (M1-03), so HR assigns a lead
+    first (PATCH /teams/{id}/lead works on inactive teams).
+    Setting the status the team already has changes nothing.
     Note for Member 3: assigning employees must reject an INACTIVE team.
     """
+    if new_status == team.status:
+        return team
+
+    if new_status == TeamStatus.ACTIVE:
+        lead = db.get(Employee, team.team_lead_employee_id) if team.team_lead_employee_id else None
+        if lead is None or lead.status != EmployeeStatus.ACTIVE:
+            raise ApiError(409, TEAM_HAS_NO_ACTIVE_LEAD,
+                           "This team has no active team lead. Assign a team lead first.")
+    else:
+        stmt = select(func.count()).select_from(Employee).where(
+            Employee.team_id == team.id, Employee.status == EmployeeStatus.ACTIVE
+        )
+        if team.team_lead_employee_id is not None:
+            stmt = stmt.where(Employee.id != team.team_lead_employee_id)
+        others = db.scalar(stmt)
+        if others:
+            people = "1 active member" if others == 1 else f"{others} active members"
+            raise ApiError(409, TEAM_HAS_ACTIVE_MEMBERS,
+                           f"This team still has {people} besides its lead. Move them to other teams first.")
+        _release_lead(db, team)
+
     team.status = new_status
+    db.commit()
+    db.refresh(team)
+    return team
+
+
+# ===================== Team lead rules (M1-01, M1-02, M1-03 / M1-D01) =====================
+
+def team_led_by(db: Session, employee_id: int) -> Team | None:
+    """The team this employee leads (active or inactive), or None. One person leads at most one team."""
+    return db.scalars(select(Team).where(Team.team_lead_employee_id == employee_id)).first()
+
+
+def ensure_not_leading(db: Session, employee: Employee) -> None:
+    """409 TEAM_LEAD_REASSIGN_FIRST if the employee still leads a team.
+
+    Called by Member 3's employee service before moving an employee to another team (M1-02)
+    or deactivating them (M1-D01, option A): HR Admin must assign a new lead first.
+    """
+    team = team_led_by(db, employee.id)
+    if team is not None:
+        raise ApiError(
+            409,
+            TEAM_LEAD_REASSIGN_FIRST,
+            f'This employee leads team "{team.name}". Assign a new team lead first.',
+        )
+
+
+def _account_of(db: Session, employee_id: int) -> UserAccount | None:
+    return db.scalars(select(UserAccount).where(UserAccount.employee_id == employee_id)).first()
+
+
+def _release_lead(db: Session, team: Team) -> None:
+    """The team's current lead (if any) stops being its lead: account role TEAM_LEAD -> EMPLOYEE.
+
+    Their employee record (status, team membership) is not touched. Does not commit.
+    """
+    if team.team_lead_employee_id is None:
+        return
+    account = _account_of(db, team.team_lead_employee_id)
+    if account is not None and account.system_role == SystemRole.TEAM_LEAD:
+        account.system_role = SystemRole.EMPLOYEE
+    team.team_lead_employee_id = None
+
+
+def assign_lead(db: Session, team: Team, new_lead_id: int) -> Team:
+    """HR Admin assigns a new lead to the team, replacing the current one (M1-01). One transaction:
+
+    - new lead: moved into the team (even an inactive one), account role -> TEAM_LEAD
+    - old lead: stays ACTIVE and a member of the team, account role -> EMPLOYEE
+    Errors: 404 unknown employee; 409 LEAD_NOT_ELIGIBLE (inactive employee, no or inactive
+    account, HR Admin account); 409 ALREADY_TEAM_LEAD (already leads this or another team).
+    """
+    new_lead = db.get(Employee, new_lead_id)
+    if new_lead is None:
+        raise ApiError(404, NOT_FOUND, "Employee not found.")
+    if new_lead.status != EmployeeStatus.ACTIVE:
+        raise ApiError(409, LEAD_NOT_ELIGIBLE, "Only an active employee can be team lead.")
+
+    account = _account_of(db, new_lead.id)
+    if account is None or account.status != AccountStatus.ACTIVE:
+        raise ApiError(409, LEAD_NOT_ELIGIBLE, "This employee has no active user account, so they cannot log in as team lead.")
+    if account.system_role == SystemRole.HR_ADMIN:
+        raise ApiError(409, LEAD_NOT_ELIGIBLE, "An HR Admin cannot be team lead.")
+
+    led_team = team_led_by(db, new_lead.id)
+    if led_team is not None:
+        where = "this team" if led_team.id == team.id else f'team "{led_team.name}"'
+        raise ApiError(409, ALREADY_TEAM_LEAD, f"This employee already leads {where}.")
+
+    _release_lead(db, team)               # old lead stays an active member of the team
+    team.team_lead_employee_id = new_lead.id
+    new_lead.team_id = team.id            # a lead is always a member of their team
+    account.system_role = SystemRole.TEAM_LEAD
+
     db.commit()
     db.refresh(team)
     return team

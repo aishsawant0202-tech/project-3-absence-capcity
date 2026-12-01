@@ -31,7 +31,7 @@ export function updateTeam(teamId: number, data: Partial<TeamCreate>): Promise<T
   return apiRequest<Team>("PATCH", `/api/v1/teams/${teamId}`, data);
 }
 
-/** Activate or deactivate a team (only its Team Lead). */
+/** TM-08: HR Admin deactivates (lead must be the last active member; the lead is released) or activates (needs an active lead) a team. */
 export function setTeamStatus(teamId: number, status: Team["status"]): Promise<Team> {
   return apiRequest<Team>("PATCH", `/api/v1/teams/${teamId}/status`, { status });
 }
@@ -57,4 +57,13 @@ export interface TeamMember {
 /** Members of a team, sorted by last name; ApiError code FORBIDDEN if the caller may not see them. */
 export function listTeamMembers(teamId: number): Promise<TeamMember[]> {
   return apiRequest<TeamMember[]>("GET", `/api/v1/teams/${teamId}/employees`);
+}
+
+/**
+ * M1-01: HR Admin assigns a new lead, replacing the current one (a lead cannot be removed).
+ * The new lead is moved into the team; the old lead stays an active member.
+ * ApiError codes: LEAD_NOT_ELIGIBLE, ALREADY_TEAM_LEAD, NOT_FOUND, FORBIDDEN.
+ */
+export function assignTeamLead(teamId: number, teamLeadEmployeeId: number): Promise<Team> {
+  return apiRequest<Team>("PATCH", `/api/v1/teams/${teamId}/lead`, { teamLeadEmployeeId });
 }

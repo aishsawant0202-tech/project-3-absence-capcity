@@ -100,7 +100,8 @@ export default function EmployeeForm({ initial, canSubmit, onSubmit, onCancel }:
         setErrors({ email: err.message });                  // under the email field
       } else if (err.code === "EMPLOYEE_REF_TAKEN") {
         setErrors({ employeeRef: err.message });
-      } else if (err.code === "TEAM_INACTIVE" || (err.code === "NOT_FOUND" && err.message.startsWith("Team"))) {
+      } else if (err.code === "TEAM_INACTIVE" || err.code === "TEAM_LEAD_REASSIGN_FIRST" ||  // M1-02: lead must be replaced first
+                 (err.code === "NOT_FOUND" && err.message.startsWith("Team"))) {
         setErrors({ teamId: err.message });                 // under the team dropdown
       } else if (err.code === "VALIDATION_ERROR" && err.fieldErrors.length > 0) {
         const fromServer: Errors = {};

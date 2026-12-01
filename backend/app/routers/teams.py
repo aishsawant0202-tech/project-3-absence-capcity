@@ -9,6 +9,7 @@ from app.errors import ErrorResponse
 from app.models import SystemRole, Team
 from app.schemas.team import (
     TeamCreate,
+    TeamLeadUpdate,
     TeamMemberBrief,
     TeamMemberRead,
     TeamRead,
@@ -128,13 +129,49 @@ def update_team(
 @router.patch(
     "/{team_id}/status",
     response_model=TeamRead,
-    summary="Activate or deactivate a team (Team Lead of this team only)",
-    description='Body `{"status": "ACTIVE"}` or `{"status": "INACTIVE"}`. Teams are never deleted.',
-    responses=_LEAD_ONLY_RESPONSES,
+    summary="Close or reopen a team (HR Admin only)",
+    description='Body `{"status": "ACTIVE"}` or `{"status": "INACTIVE"}`. Teams are never deleted.\n\n'
+                "**INACTIVE** (close, e.g. after a merge): only when no active employee besides the lead is "
+                "left. The lead is released: the team has no lead any more and their role becomes EMPLOYEE.\n\n"
+                "**ACTIVE** (reopen): the team needs an active lead, so assign one first with `PATCH /{team_id}/lead`.",
+    responses={
+        400: {"model": ErrorResponse, "description": "VALIDATION_ERROR: invalid or unknown field, or team id is not a number"},
+        401: {"model": ErrorResponse, "description": "UNAUTHENTICATED: not logged in"},
+        403: {"model": ErrorResponse, "description": "FORBIDDEN: not HR Admin"},
+        404: {"model": ErrorResponse, "description": "NOT_FOUND: no team with this id"},
+        409: {"model": ErrorResponse, "description": "TEAM_HAS_ACTIVE_MEMBERS (closing) or TEAM_HAS_NO_ACTIVE_LEAD (reopening)"},
+    },
 )
 def set_team_status(
+    team_id: int,
     data: TeamStatusUpdate,
-    team: Team = Depends(require_lead_of_team),
     db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_role(SystemRole.HR_ADMIN)),
 ):
+    team = team_service.get_team(db, team_id)
     return team_service.set_status(db, team, data.status)
+
+
+@router.patch(
+    "/{team_id}/lead",
+    response_model=TeamRead,
+    summary="Assign a new team lead (HR Admin only)",
+    description='Body `{"teamLeadEmployeeId": 7}`. Replaces the current lead; a lead cannot be removed. '
+                "The new lead is moved into the team and gets the TEAM_LEAD role; the old lead stays an "
+                "active member of the team and gets the EMPLOYEE role.",
+    responses={
+        400: {"model": ErrorResponse, "description": "VALIDATION_ERROR: missing, null or unknown field, or id is not a number"},
+        401: {"model": ErrorResponse, "description": "UNAUTHENTICATED: not logged in"},
+        403: {"model": ErrorResponse, "description": "FORBIDDEN: not HR Admin"},
+        404: {"model": ErrorResponse, "description": "NOT_FOUND: no team or no employee with this id"},
+        409: {"model": ErrorResponse, "description": "LEAD_NOT_ELIGIBLE or ALREADY_TEAM_LEAD"},
+    },
+)
+def assign_team_lead(
+    team_id: int,
+    data: TeamLeadUpdate,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_role(SystemRole.HR_ADMIN)),
+):
+    team = team_service.get_team(db, team_id)
+    return team_service.assign_lead(db, team, data.team_lead_employee_id)

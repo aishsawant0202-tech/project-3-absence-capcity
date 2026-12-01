@@ -1,8 +1,10 @@
-/** TM-03 Team details: team data, team lead, members. TM-04: Edit and Activate/Deactivate for the team's lead. */
-import { useCallback, useEffect, useState } from "react";
+/** TM-03 Team details: team data, team lead, members. TM-04: Edit for the team's lead.
+ *  TM-06 (M1-01): HR Admin changes the team lead. TM-08: HR Admin deactivates / activates the team. */
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { ApiError, DemoUser } from "../api/client";
-import { Team, TeamMember, getTeam, listTeamMembers, setTeamStatus } from "../api/teams";
+import { Employee, fullName, listEmployees } from "../api/employees";
+import { Team, TeamMember, assignTeamLead, getTeam, listTeamMembers, setTeamStatus } from "../api/teams";
 
 interface Props {
   user: DemoUser; // who is looking: decides which actions are shown
@@ -83,12 +85,24 @@ export default function TeamDetailsPage({ user }: Props) {
   const leadName = members?.kind === "list" ? members.items.find((m) => m.id === team.teamLeadEmployeeId)?.name : undefined;
   const lead = team.teamLeadEmployeeId == null ? "No team lead" : leadName ?? `Employee #${team.teamLeadEmployeeId}`;
 
-  // Only the lead of this team may edit and (de)activate (team decision 19.11); the backend checks again (403)
+  // Only the lead of this team may edit (team decision 19.11); the backend checks again (403)
   const isLeadOfThisTeam = user.role === "TEAM_LEAD" && user.employeeId === team.teamLeadEmployeeId;
+  // Only HR Admin changes the lead (M1-01) and closes / reopens the team (TM-08); the backend checks again (403)
+  const isHr = user.role === "HR_ADMIN";
+
+  function leadChanged(saved: Team, newLeadName: string) {
+    setTeam(saved);
+    setActionError("");
+    setMessage(`${newLeadName} is now the lead of team “${saved.name}”.`);
+    load(); // members list: new lead moved in, lead badge moves
+  }
 
   async function toggleStatus(current: Team) {
     const next = current.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
-    if (next === "INACTIVE" && !window.confirm(`Deactivate team “${current.name}”?\nNo new employees can be assigned to it.`)) {
+    const releases = current.teamLeadEmployeeId != null ? `\n${lead} will no longer be team lead and stays in this team until you move them.` : "";
+    if (next === "INACTIVE" && !window.confirm(
+      `Deactivate team “${current.name}”?\nMove all other active members to their new teams first.` +
+      `${releases}\nNo new employees can be assigned to it.`)) {
       return;
     }
     setChangingStatus(true);
@@ -98,6 +112,7 @@ export default function TeamDetailsPage({ user }: Props) {
       const saved = await setTeamStatus(current.id, next);
       setTeam(saved); // badge and button text update at once
       setMessage(`Team “${saved.name}” is now ${saved.status === "ACTIVE" ? "active" : "inactive"}.`);
+      if (next === "INACTIVE") load(); // lead released: lead line and badge change
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Could not change the status.");
     } finally {
@@ -110,12 +125,14 @@ export default function TeamDetailsPage({ user }: Props) {
       {back}
       <div className="page-head">
         <h2>{team.name}</h2>
-        {isLeadOfThisTeam && (
+        {(isLeadOfThisTeam || isHr) && (
           <div className="actions">
-            <Link to={`/teams/${team.id}/edit`} className="button">Edit</Link>
-            <button onClick={() => toggleStatus(team)} disabled={changingStatus}>
-              {changingStatus ? "Saving…" : team.status === "ACTIVE" ? "Deactivate" : "Activate"}
-            </button>
+            {isLeadOfThisTeam && <Link to={`/teams/${team.id}/edit`} className="button">Edit</Link>}
+            {isHr && (
+              <button onClick={() => toggleStatus(team)} disabled={changingStatus}>
+                {changingStatus ? "Saving…" : team.status === "ACTIVE" ? "Deactivate" : "Activate"}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -129,6 +146,10 @@ export default function TeamDetailsPage({ user }: Props) {
         <dt>Minimum capacity</dt><dd>{team.minRequiredFte} FTE</dd>
         <dt>Team lead</dt><dd>{lead}</dd>
       </dl>
+
+      {isHr && (
+        <ChangeLeadPanel team={team} currentLeadName={team.teamLeadEmployeeId == null ? null : lead} onChanged={leadChanged} />
+      )}
 
       <h3>Members</h3>
       {members?.kind === "forbidden" ? (
@@ -168,5 +189,90 @@ function MembersTable({ members, leadId }: { members: TeamMember[]; leadId: numb
         ))}
       </tbody>
     </table>
+  );
+}
+
+/**
+ * TM-06 (M1-01): HR Admin picks an active employee as the new lead. Replaces the current lead; a lead
+ * cannot be removed. The new lead is moved into this team, the old lead stays an active member.
+ */
+function ChangeLeadPanel({
+  team,
+  currentLeadName,
+  onChanged,
+}: {
+  team: Team;
+  currentLeadName: string | null;
+  onChanged: (saved: Team, newLeadName: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [candidates, setCandidates] = useState<Employee[] | null>(null);
+  const [selected, setSelected] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function openPanel() {
+    setOpen(true);
+    setError("");
+    setSelected("");
+    try {
+      const active = await listEmployees({ status: "ACTIVE" });
+      setCandidates(active.filter((e) => e.id !== team.teamLeadEmployeeId)); // current lead is not selectable
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not load employees.");
+    }
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const person = candidates?.find((e) => e.id === Number(selected));
+    if (!person) return;
+    const name = fullName(person);
+    const keeps = currentLeadName ? `\n${currentLeadName} stays a member of the team.` : "";
+    const moves = person.teamId !== team.id ? `\n${name} will be moved into this team.` : "";
+    if (!window.confirm(`Make ${name} the lead of team “${team.name}”?${moves}${keeps}`)) return;
+
+    setSaving(true);
+    setError("");
+    try {
+      const saved = await assignTeamLead(team.id, person.id);
+      setOpen(false);
+      onChanged(saved, name);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not change the team lead.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <div className="actions">
+        <button onClick={openPanel}>Change team lead</button>
+      </div>
+    );
+  }
+
+  return (
+    <form className="team-card" onSubmit={submit}>
+      <label htmlFor="new-lead">New team lead</label>
+      {candidates === null && !error ? (
+        <p className="hint" role="status">Loading employees…</p>
+      ) : (
+        <select id="new-lead" value={selected} onChange={(e) => setSelected(e.target.value)} required>
+          <option value="">Choose an active employee…</option>
+          {(candidates ?? []).map((e) => (
+            <option key={e.id} value={e.id}>
+              {fullName(e)}{e.teamId === team.id ? " (member of this team)" : ""}
+            </option>
+          ))}
+        </select>
+      )}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="submit" disabled={saving || !selected}>{saving ? "Saving…" : "Assign lead"}</button>
+        <button type="button" onClick={() => setOpen(false)} disabled={saving}>Cancel</button>
+      </div>
+    </form>
   );
 }

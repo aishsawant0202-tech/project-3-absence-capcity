@@ -22,6 +22,10 @@ FORBIDDEN = "FORBIDDEN"
 NOT_FOUND = "NOT_FOUND"
 TEAM_NAME_TAKEN = "TEAM_NAME_TAKEN"
 ALREADY_TEAM_LEAD = "ALREADY_TEAM_LEAD"
+LEAD_NOT_ELIGIBLE = "LEAD_NOT_ELIGIBLE"                   # 409: new lead inactive, no/inactive account, or HR Admin
+TEAM_LEAD_REASSIGN_FIRST = "TEAM_LEAD_REASSIGN_FIRST"     # 409: moving/deactivating someone who still leads a team
+TEAM_HAS_NO_ACTIVE_LEAD = "TEAM_HAS_NO_ACTIVE_LEAD"       # 409: activating a team without an active lead
+TEAM_HAS_ACTIVE_MEMBERS = "TEAM_HAS_ACTIVE_MEMBERS"       # 409: deactivating a team that still has active members besides its lead
 # Employee codes (Member 3)
 EMAIL_TAKEN = "EMAIL_TAKEN"                 # 409: another employee already has this email
 EMPLOYEE_REF_TAKEN = "EMPLOYEE_REF_TAKEN"   # 409: another employee already has this reference

@@ -1,10 +1,10 @@
-"""TM-04 – Edit and activate / deactivate a team: PATCH /api/v1/teams/{id} and PATCH /api/v1/teams/{id}/status"""
+"""TM-04 – Edit a team: PATCH /api/v1/teams/{id} (Team Lead of this team only)."""
 
 from datetime import datetime, timezone
 
 import pytest
 
-from app.models import Team
+from app.models import Team, TeamStatus
 from tests.conftest import headers
 
 URL = "/api/v1/teams"
@@ -105,32 +105,13 @@ def test_invalid_edit_returns_400_and_changes_nothing(client, team_with_lead, bo
     assert client.get(f"{URL}/{team['id']}", headers=headers("EMPLOYEE", 1)).json() == team
 
 
-# ---------- PATCH /teams/{id}/status ----------
+# ---------- inactive teams ----------
+# Closing / reopening a team (PATCH /teams/{id}/status, HR Admin only) is tested in test_teams_lead.py (TM-08).
 
-def test_lead_deactivates_and_reactivates(client, team_with_lead):
+def test_inactive_team_can_still_be_edited_by_its_lead(client, team_with_lead, db):
     team, lead = team_with_lead()
-
-    off = client.patch(f"{URL}/{team['id']}/status", json={"status": "INACTIVE"}, headers=headers("TEAM_LEAD", lead.id))
-    on = client.patch(f"{URL}/{team['id']}/status", json={"status": "ACTIVE"}, headers=headers("TEAM_LEAD", lead.id))
-
-    assert off.status_code == 200
-    assert off.json() == {**team, "status": "INACTIVE"}  # nothing else changes
-    assert on.json()["status"] == "ACTIVE"
-
-
-def test_deactivated_team_is_kept_with_its_members(client, team_with_lead, db):
-    team, lead = team_with_lead()
-
-    client.patch(f"{URL}/{team['id']}/status", json={"status": "INACTIVE"}, headers=headers("TEAM_LEAD", lead.id))
-
-    assert db.get(Team, team["id"]) is not None  # never deleted
-    db.refresh(lead)
-    assert lead.team_id == team["id"]
-
-
-def test_inactive_team_can_still_be_edited(client, team_with_lead):
-    team, lead = team_with_lead()
-    client.patch(f"{URL}/{team['id']}/status", json={"status": "INACTIVE"}, headers=headers("TEAM_LEAD", lead.id))
+    db.get(Team, team["id"]).status = TeamStatus.INACTIVE  # e.g. closed, then a lead assigned again
+    db.commit()
 
     r = client.patch(f"{URL}/{team['id']}", json={"description": "Closed"}, headers=headers("TEAM_LEAD", lead.id))
 
@@ -138,53 +119,36 @@ def test_inactive_team_can_still_be_edited(client, team_with_lead):
     assert r.json()["status"] == "INACTIVE"
 
 
-@pytest.mark.parametrize("body", [{"status": "DELETED"}, {"status": "inactive"}, {}, {"status": None}])
-def test_invalid_status_returns_400(client, team_with_lead, body):
-    team, lead = team_with_lead()
+# ---------- PATCH /teams/{id}: 404 / 403 / 401 ----------
 
-    r = client.patch(f"{URL}/{team['id']}/status", json=body, headers=headers("TEAM_LEAD", lead.id))
-
-    assert r.status_code == 400
-    assert r.json()["error"]["code"] == "VALIDATION_ERROR"
-
-
-# ---------- both endpoints: 404 / 403 / 401 ----------
-
-ENDPOINTS = [("", {"name": "New"}), ("/status", {"status": "INACTIVE"})]
-
-
-@pytest.mark.parametrize("suffix,body", ENDPOINTS)
-def test_unknown_team_returns_404(client, make_employee, suffix, body):
-    r = client.patch(f"{URL}/999{suffix}", json=body, headers=headers("TEAM_LEAD", make_employee().id))
+def test_unknown_team_returns_404(client, make_employee):
+    r = client.patch(f"{URL}/999", json={"name": "New"}, headers=headers("TEAM_LEAD", make_employee().id))
 
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "NOT_FOUND"
 
 
-@pytest.mark.parametrize("suffix,body", ENDPOINTS)
 @pytest.mark.parametrize("role", ["HR_ADMIN", "EMPLOYEE"])
-def test_other_roles_get_403(client, team_with_lead, make_employee, suffix, body, role):
+def test_other_roles_get_403(client, team_with_lead, make_employee, role):
     team, _ = team_with_lead()
     member = make_employee(team_id=team["id"])  # even a member of the team
 
-    r = client.patch(f"{URL}/{team['id']}{suffix}", json=body, headers=headers(role, member.id))
+    r = client.patch(f"{URL}/{team['id']}", json={"name": "New"}, headers=headers(role, member.id))
 
     assert r.status_code == 403
     assert r.json()["error"]["code"] == "FORBIDDEN"
 
 
-@pytest.mark.parametrize("suffix,body", ENDPOINTS)
-def test_lead_of_another_team_gets_403(client, team_with_lead, suffix, body):
+def test_lead_of_another_team_gets_403(client, team_with_lead):
     team, _ = team_with_lead("Development")
     _, other_lead = team_with_lead("Ops")
 
-    r = client.patch(f"{URL}/{team['id']}{suffix}", json=body, headers=headers("TEAM_LEAD", other_lead.id))
+    r = client.patch(f"{URL}/{team['id']}", json={"name": "New"}, headers=headers("TEAM_LEAD", other_lead.id))
 
     assert r.status_code == 403
 
 
-@pytest.mark.parametrize("suffix,body", ENDPOINTS)
-def test_without_login_returns_401(client, team_with_lead, suffix, body):
+def test_without_login_returns_401(client, team_with_lead):
     team, _ = team_with_lead()
 
-    assert client.patch(f"{URL}/{team['id']}{suffix}", json=body).status_code == 401
+    assert client.patch(f"{URL}/{team['id']}", json={"name": "New"}).status_code == 401

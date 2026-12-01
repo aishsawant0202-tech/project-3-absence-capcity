@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session           # Session = our connection to the d
 
 from app.errors import EMAIL_TAKEN, EMPLOYEE_REF_TAKEN, NOT_FOUND, TEAM_INACTIVE, VALIDATION_ERROR, ApiError  # Error codes + error class
 from app.models import Employee, EmployeeStatus, EmploymentType, Team, TeamStatus  # Database tables and allowed values
+from app.services import team_service  # Team lead rules (M1-02, M1-D01) live in the team service
 from app.schemas.employee import EmployeeCreate, EmployeeUpdate    # Forms: create (US-01) and edit (US-03)
 
 
@@ -102,6 +103,8 @@ def update_employee(db: Session, employee: Employee, data: EmployeeUpdate) -> Em
         raise ApiError(409, EMPLOYEE_REF_TAKEN, "An employee with this reference already exists.")
 
     # 2) Team transfer: the NEW team must exist and be active (teamId null = remove from team)
+    if "team_id" in changes and changes["team_id"] != employee.team_id:
+        team_service.ensure_not_leading(db, employee)   # M1-02: a team lead must be replaced before moving (409)
     if changes.get("team_id") is not None and changes["team_id"] != employee.team_id:
         _check_team_can_take_members(db, changes["team_id"])
 
@@ -132,6 +135,8 @@ def update_employee(db: Session, employee: Employee, data: EmployeeUpdate) -> Em
 
 def set_status(db: Session, employee: Employee, new_status: EmployeeStatus) -> Employee:  # Change ACTIVE <-> INACTIVE
     """Activate or deactivate an employee. Employees are never deleted; team and history stay."""
+    if new_status == EmployeeStatus.INACTIVE:
+        team_service.ensure_not_leading(db, employee)   # M1-D01 option A: replace the team lead first (409)
     employee.status = new_status                # Only the status changes
     db.commit()                                 # Save permanently
     db.refresh(employee)                        # Reload the saved values

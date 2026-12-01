@@ -107,9 +107,11 @@ the target is `http://backend:8000`, set with `API_PROXY_TARGET`.
 | Create a team | `TEAM_LEAD` (becomes lead and member; one team per lead) |
 | See the team list and team details | everyone |
 | See a team's members | members of that team, `HR_ADMIN` (other members see names only) |
-| Edit, deactivate / activate | the lead of that team only |
+| Edit (name, description, min FTE) | the lead of that team only |
+| Change the team lead | `HR_ADMIN` only |
+| Deactivate / activate | `HR_ADMIN` only (deactivate: lead must be the last active member; the lead is released) |
 
-**1. Tests** – in `backend`: `pytest` → all pass.
+**1. Tests** – in `backend`: `pytest` → all pass. In `frontend`: `npm test` (Team Management pages, API mocked) → all pass.
 
 **2. Test data** – pgAdmin, Query Tool:
 
@@ -130,11 +132,13 @@ RETURNING id, first_name;
 | 3 | `TEAM_LEAD` / Cara | Create ` development ` | "A team with this name already exists." |
 | 4 | – | pgAdmin: `UPDATE employees SET team_id = (SELECT id FROM teams WHERE name = 'Development') WHERE email = 'ben@example.com';` | Ben is a member |
 | 5 | anyone | Search `DEV`, then `xyz` | Development only, then "No team matches" |
-| 6 | `TEAM_LEAD` / Ada | Open Development | Members with details, **Edit** + **Deactivate** |
+| 6 | `TEAM_LEAD` / Ada | Open Development | Members with details, **Edit** (no Deactivate) |
 | 7 | `EMPLOYEE` / Ben | Open Development | Member names only, no buttons |
 | 8 | `EMPLOYEE` / Cara | Open Development | "Only members of this team and HR Admin can see its members." |
 | 9 | `TEAM_LEAD` / Ada | **Edit** → change description → **Save** | "Team … was updated." |
-| 10 | `TEAM_LEAD` / Ada | **Deactivate** → OK, then **Activate** | Badge INACTIVE (grey), then ACTIVE (green) |
+| 10 | `HR_ADMIN` | Open Development → **Deactivate** → OK | "This team still has 1 active member besides its lead. Move them to other teams first." |
+| 10b | `HR_ADMIN` | Move Ben to another team (or `UPDATE employees SET team_id = NULL WHERE email = 'ben@example.com';`), then **Deactivate** | Badge INACTIVE, Team lead "No team lead", Ada's role is now `EMPLOYEE` |
+| 10c | `HR_ADMIN` | **Activate** | "This team has no active team lead. Assign a team lead first." → **Change team lead**, then **Activate** → ACTIVE |
 | 11 | anyone | Open `/teams/999` | "Team not found" |
 
 **Start again:** `UPDATE employees SET team_id = NULL; DELETE FROM teams;`
