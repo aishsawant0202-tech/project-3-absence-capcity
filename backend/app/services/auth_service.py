@@ -4,15 +4,14 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.errors import UNAUTHENTICATED, ApiError
+from app.errors import UNAUTHENTICATED, VALIDATION_ERROR, ApiError
 from app.models import (
     AccountStatus,
     Employee,
     EmployeeStatus,
     UserAccount,
 )
-from app.security import verify_password, create_access_token
-
+from app.security import verify_password, create_access_token, hash_password
 
 def login(db: Session, username: str, password: str) -> dict:
     """
@@ -80,3 +79,32 @@ def login(db: Session, username: str, password: str) -> dict:
         "token_type": "bearer",
         "must_change_password": account.must_change_password,
     }
+
+
+def change_password(
+    db: Session,
+    account: UserAccount,
+    current_password: str,
+    new_password: str,
+) -> None:
+    """Change the authenticated user's password."""
+
+    if not verify_password(current_password, account.password_hash):
+        raise ApiError(
+            401,
+            UNAUTHENTICATED,
+            "Current password is incorrect.",
+        )
+
+    if verify_password(new_password, account.password_hash):
+        raise ApiError(
+            400,
+            VALIDATION_ERROR,
+            "New password must be different from the current password.",
+        )
+
+    account.password_hash = hash_password(new_password)
+    account.must_change_password = False
+
+    db.commit()
+    db.refresh(account)

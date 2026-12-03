@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import {
   Link,
@@ -17,9 +18,9 @@ import {
   type DemoUser,
 } from "./api/client";
 
-
 import { Team } from "./api/teams";
 import LoginPage from "./pages/LoginPage";
+import ChangePasswordPage from "./pages/ChangePasswordPage";
 import CreateEmployeePage from "./pages/CreateEmployeePage";
 import EditEmployeePage from "./pages/EditEmployeePage";
 import EmployeeDetailsPage from "./pages/EmployeeDetailsPage";
@@ -54,11 +55,16 @@ function App() {
     }
   }
 
-    useEffect(() => {
+  useEffect(() => {
     void loadCurrentUser();
   }, []);
 
   function handleLoginSuccess() {
+    setCheckingAuth(true);
+    void loadCurrentUser();
+  }
+
+  function handlePasswordChanged() {
     setCheckingAuth(true);
     void loadCurrentUser();
   }
@@ -75,9 +81,21 @@ function App() {
   if (!user) {
     return (
       <Routes>
-        <Route path="/login" element={<LoginPage onLoginSuccess={handleLoginSuccess} />} />
+        <Route
+          path="/login"
+          element={<LoginPage onLoginSuccess={handleLoginSuccess} />}
+        />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
+    );
+  }
+
+  // Force users to change their password before accessing the application.
+  if (user.must_change_password) {
+    return (
+      <ChangePasswordPage
+        onPasswordChanged={handlePasswordChanged}
+      />
     );
   }
 
@@ -87,6 +105,8 @@ function App() {
   };
 
   const canCreate = user.role === "TEAM_LEAD";
+  const canViewEmployeeDirectory =
+    user.role === "HR_ADMIN" || user.role === "TEAM_LEAD";
 
   return (
     <main className="container">
@@ -103,15 +123,30 @@ function App() {
 
       <nav className="main-nav" aria-label="Main">
         <NavLink to="/teams">Teams</NavLink>
-        <NavLink to="/employees">Employees</NavLink>
+
+        {canViewEmployeeDirectory && (
+          <NavLink to="/employees">Employees</NavLink>
+        )}
+
         <NavLink to="/my-profile">My profile</NavLink>
       </nav>
 
       <Routes>
         <Route path="/" element={<Navigate to="/teams" replace />} />
         <Route path="/login" element={<Navigate to="/teams" replace />} />
-        <Route path="/teams" element={<TeamsRoute canCreate={canCreate} />} />
-        <Route path="/teams/new" element={<CreateTeamRoute canCreate={canCreate} />} />
+        <Route
+          path="/change-password"
+          element={<Navigate to="/teams" replace />}
+        />
+
+        <Route
+          path="/teams"
+          element={<TeamsRoute canCreate={canCreate} />}
+        />
+        <Route
+          path="/teams/new"
+          element={<CreateTeamRoute canCreate={canCreate} />}
+        />
         <Route
           path="/teams/:teamId"
           element={
@@ -125,15 +160,39 @@ function App() {
           path="/teams/:teamId/edit"
           element={<EditTeamPage user={demoUser} />}
         />
-        {/* Employee Management (Member 3) */}
-        <Route path="/employees" element={<EmployeesPage user={demoUser} />} />
-        <Route path="/employees/new" element={<CreateEmployeePage user={demoUser} />} />
+
+        {/* Employee Management */}
+        <Route
+          path="/employees"
+          element={<EmployeesPage user={demoUser} />}
+        />
+        <Route
+          path="/employees/new"
+          element={<CreateEmployeePage user={demoUser} />}
+        />
         <Route
           path="/employees/:employeeId"
-          element={<EmployeeDetailsPage key={`${user.role}-${user.employee_id}`} user={demoUser} />}
+          element={
+            <EmployeeDetailsPage
+              key={`${user.role}-${user.employee_id}`}
+              user={demoUser}
+            />
+          }
         />
-        <Route path="/employees/:employeeId/edit" element={<EditEmployeePage user={demoUser} />} />
-        <Route path="/my-profile" element={<MyProfilePage key={`${user.role}-${user.employee_id}`} />} />
+        <Route
+          path="/employees/:employeeId/edit"
+          element={<EditEmployeePage user={demoUser} />}
+        />
+
+        <Route
+          path="/my-profile"
+          element={
+            <MyProfilePage
+              key={`${user.role}-${user.employee_id}`}
+            />
+          }
+        />
+
         <Route path="*" element={<PageNotFound />} />
       </Routes>
     </main>
@@ -142,7 +201,8 @@ function App() {
 
 function TeamsRoute({ canCreate }: { canCreate: boolean }) {
   const navigate = useNavigate();
-  const created = (useLocation().state as { created?: Team } | null)?.created ?? null;
+  const created =
+    (useLocation().state as { created?: Team } | null)?.created ?? null;
 
   return (
     <TeamsPage
@@ -160,7 +220,9 @@ function CreateTeamRoute({ canCreate }: { canCreate: boolean }) {
   return (
     <CreateTeamPage
       canCreate={canCreate}
-      onCreated={(team) => navigate("/teams", { state: { created: team } })}
+      onCreated={(team) =>
+        navigate("/teams", { state: { created: team } })
+      }
       onCancel={() => navigate("/teams")}
     />
   );

@@ -155,3 +155,16 @@ export function login(
 export function getCurrentUser(): Promise<CurrentUser> {
   return apiRequest<CurrentUser>("GET", "/api/auth/me");
 }
+export function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>(
+    "POST",
+    "/api/auth/change-password",
+    {
+      current_password: currentPassword,
+      new_password: newPassword,
+    },
+  );
+}

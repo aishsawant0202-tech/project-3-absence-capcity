@@ -1,8 +1,6 @@
-"""Shared request dependencies for authentication and authorization.
 
-Authentication uses JWT bearer tokens issued by the login endpoint.
-Authorization checks the authenticated user's role and team membership.
-"""
+"""Shared request dependencies for authentication and authorization."""
+
 from dataclasses import dataclass
 
 import jwt
@@ -23,10 +21,6 @@ from app.models import (
 from app.security import decode_access_token
 
 
-# Declares a Bearer security scheme, so Swagger UI (/docs) shows an "Authorize" button
-# and sends `Authorization: Bearer <token>` on every request. A plain Header parameter
-# named "Authorization" is ignored by Swagger UI (OpenAPI rule), so it never reached us.
-# auto_error=False: we raise our own 401 in the contract's error format instead.
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -36,12 +30,15 @@ class CurrentUser:
     employee_id: int
 
 
-
-def get_current_user(
+def get_authenticated_account(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
-) -> CurrentUser:
-    """Return the authenticated caller using a JWT bearer token."""
+) -> UserAccount:
+    """Authenticate the token and return the active account.
+
+    This dependency allows accounts that still need to change
+    their password. Use it only for authentication-related routes.
+    """
 
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise ApiError(401, UNAUTHENTICATED, "Not logged in.")
@@ -68,15 +65,29 @@ def get_current_user(
     if employee is None or employee.status != EmployeeStatus.ACTIVE:
         raise ApiError(401, UNAUTHENTICATED, "Employee is not active.")
 
+    return account
+
+
+def get_current_user(
+    account: UserAccount = Depends(get_authenticated_account),
+) -> CurrentUser:
+    """Return the authenticated user, enforcing mandatory password changes."""
+
+    if account.must_change_password:
+        raise ApiError(
+            403,
+            FORBIDDEN,
+            "You must change your password before accessing this resource.",
+        )
+
     return CurrentUser(
         role=account.system_role,
         employee_id=account.employee_id,
     )
 
 
-
 def require_role(*allowed: SystemRole):
-    """Use as `Depends(require_role(SystemRole.TEAM_LEAD))`. 403 FORBIDDEN for other roles."""
+    """Require one of the specified system roles."""
 
     def checker(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
         if user.role not in allowed:
@@ -91,15 +102,20 @@ def require_lead_of_team(
     db: Session = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
 ) -> Team:
-    """Use as `team: Team = Depends(require_lead_of_team)` on routes with a `{team_id}` path.
+    """Require the caller to be the lead of the requested team."""
 
-    404 NOT_FOUND for an unknown team (checked first), 403 FORBIDDEN unless the caller is
-    the Team Lead of exactly this team (team decision 19.11: only the lead edits the team).
-    Returns the team, so the route does not load it again.
-    """
-    from app.services import team_service  # here, not at the top: team_service imports this module
+    from app.services import team_service
 
     team = team_service.get_team(db, team_id)
-    if user.role != SystemRole.TEAM_LEAD or team.team_lead_employee_id != user.employee_id:
-        raise ApiError(403, FORBIDDEN, "Only the team lead of this team can do this.")
+
+    if (
+        user.role != SystemRole.TEAM_LEAD
+        or team.team_lead_employee_id != user.employee_id
+    ):
+        raise ApiError(
+            403,
+            FORBIDDEN,
+            "Only the team lead of this team can do this.",
+        )
+
     return team

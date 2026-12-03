@@ -3,16 +3,16 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.dependencies import CurrentUser, get_current_user
+from app.dependencies import get_authenticated_account
 from app.errors import ErrorResponse, ApiError, UNAUTHENTICATED
 from app.models import Employee, UserAccount
 from app.schemas.auth import (
     LoginRequest,
     TokenResponse,
     CurrentUserResponse,
+    ChangePasswordRequest,
 )
 from app.services import auth_service
-
 
 router = APIRouter(
     prefix="/api/auth",
@@ -50,20 +50,14 @@ def login(
     },
 )
 def get_me(
-    current_user: CurrentUser = Depends(get_current_user),
+    account: UserAccount = Depends(get_authenticated_account),
     db: Session = Depends(get_db),
 ) -> CurrentUserResponse:
     """Return the currently authenticated user's account details."""
 
-    account = (
-        db.query(UserAccount)
-        .filter(UserAccount.employee_id == current_user.employee_id)
-        .first()
-    )
+    employee = db.get(Employee, account.employee_id)
 
-    employee = db.get(Employee, current_user.employee_id)
-
-    if account is None or employee is None:
+    if employee is None:
         raise ApiError(401, UNAUTHENTICATED, "User account not found.")
 
     return CurrentUserResponse(
@@ -77,3 +71,27 @@ def get_me(
         last_name=employee.last_name,
         email=employee.email,
     )
+
+@router.post(
+    "/change-password",
+    status_code=200,
+    responses={
+        401: {"model": ErrorResponse},
+        400: {"model": ErrorResponse},
+    },
+)
+def change_password(
+    data: ChangePasswordRequest,
+    account: UserAccount = Depends(get_authenticated_account),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Change the authenticated user's password."""
+
+    auth_service.change_password(
+        db=db,
+        account=account,
+        current_password=data.current_password,
+        new_password=data.new_password,
+    )
+
+    return {"message": "Password changed successfully."}
