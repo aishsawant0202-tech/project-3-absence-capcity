@@ -1,728 +1,898 @@
-# Project 3 – Absence & Capacity · API Contracts
+# API Contracts – Absence & Capacity
 
-**Version:** 0.2 – based on the team requirements and data model (Req.pdf, Meeting 1, 31.10.2026)
-**Replaces:** `api_contracts_draft.md` v0.1
-**Base path:** `/api/v1` · REST · JSON · Python FastAPI · PostgreSQL
+## 1. Overview
 
-> **Status: proposal for team review.** All rules marked **(A)** are *assumptions* taken from the
-> "Our assumption (to confirm)" column of Req.pdf. They must be confirmed with the customer.
-> Items marked **(OPEN)** are not decided yet. Cross-group payloads must be agreed with the
-> owning group before implementation.
+This document defines the REST API contracts for the Absence & Capacity application.
+
+It establishes common endpoint URLs, HTTP methods, request structures, response structures, validation rules and error handling.
+
+### 1.1 Technology Stack
+
+- Backend: Python FastAPI
+- Database: PostgreSQL
+- ORM: SQLAlchemy
+- Database migrations: Alembic
+- API format: REST with JSON
+
+### 1.2 API Conventions
+
+- Base URL: `/api`
+- Request and response format: JSON
+- Primary identifier: `id` (integer)
+- Date format: `YYYY-MM-DD`
+- Date-time format: ISO 8601
+- Field names: `snake_case`
+- HTTP status codes follow REST conventions.
+
+### 1.3 Common HTTP Status Codes
+
+| Status | Meaning |
+|---|---|
+| 200 | Request successful |
+| 201 | Resource created |
+| 204 | Request successful, no response body |
+| 400 | Invalid request |
+| 401 | Authentication required |
+| 403 | Permission denied |
+| 404 | Resource not found |
+| 409 | Resource conflict |
+| 422 | Validation error |
+| 500 | Internal server error |
 
 ---
 
-## 1. Conventions
+### 1.4 Conflict Error Codes (HTTP 409)
 
-| Concern | Rule |
-|---|---|
-| IDs | Integer IDs (data model PKs are `int`). Cross-group calls never use our internal IDs; they use the shared IDs below. |
-| Shared person ID | `externalRef` = employee ID owned by **G2 Onboarding** (e.g. `"G2-5531"`) (A) |
-| Shared team ID | `teamId` – the same team IDs must be used by all groups (OPEN: agree list with G1, G2, G6) |
-| Field names | camelCase, identical to the data model (`startDate`, `teamId`, `workingDays` …) |
-| Dates | `YYYY-MM-DD` (inclusive ranges: `endDate` is the last day) |
-| Timestamps | ISO 8601 UTC, e.g. `2026-11-20T10:00:00Z` |
-| Working days | Mon–Fri, minus public holidays of **Hesse** (A); half days allowed (A) |
-| Auth (users) | Bearer token. Demo login by role selection (A: no real login needed) |
-| Auth (groups) | Header `X-API-Key: <key per group>` → role `SYSTEM` |
-| Docs | FastAPI generates `/docs` (Swagger) and `/openapi.json` from this contract |
+The following error codes identify business-rule conflicts that prevent an operation from being completed.
 
-### 1.1 Roles
+| Error Code | Description | Applicable Operation |
+|---|---|---|
+| `TEAM_NAME_TAKEN` | A team with the same name already exists (case-insensitive, ignoring leading/trailing whitespace). | Creating or updating a team |
+| `ALREADY_TEAM_LEAD` | The proposed employee is already designated as the Team Lead of another team. | Assigning or changing a Team Lead |
+| `LEAD_NOT_ELIGIBLE` | The proposed Team Lead is inactive, has no active user account, or has the `HR_ADMIN` role. | Assigning or changing a Team Lead |
+| `TEAM_LEAD_REASSIGN_FIRST` | An employee who is currently a Team Lead must be reassigned before being moved to another team or deactivated. | Updating an employee's team assignment or deactivating an employee |
+| `TEAM_HAS_NO_ACTIVE_LEAD` | A team cannot be reopened because it does not have an active, eligible Team Lead. | Reopening a team |
+| `TEAM_HAS_ACTIVE_MEMBERS` | A team cannot be closed while active members other than its Team Lead remain assigned to it. | Closing a team |
 
-| Role | Can do |
-|---|---|
-| `EMPLOYEE` | Request / cancel own absences, see own entitlement, see team calendar (masked) |
-| `TEAM_LEAD` | Everything an employee can + approve/reject own team's requests, see team capacity, confirm capacity gaps |
-| `HR_ADMIN` | Maintain entitlements, absence types, carry-over rule, blackout periods; approve requests of Team Leads (A); read audit log |
-| `SYSTEM` | Other groups calling our integration endpoints |
+All the above conflicts return HTTP `409 Conflict`.
 
-All permissions are checked **in the backend**. Hiding a button in the frontend is not security.
+The API response should include the corresponding error code and a descriptive message.
 
-### 1.2 Error format
+## 2. Team API Contracts
+
+**Responsible implementation:** Member 2
+
+### 2.1 Team Business Rules
+
+1. Every team must have a unique name.
+2. Team-name uniqueness is case-insensitive and ignores leading/trailing whitespace.
+3. `min_required_fte` must be greater than or equal to zero.
+4. New teams are created with `ACTIVE` status.
+5. Teams are deactivated (closed) instead of permanently deleted.
+6. A team can have at most one designated team lead.
+7. A team lead must be an active employee assigned to that team.
+8. A team lead must have an active user account.
+9. An HR Admin cannot be designated as a team lead.
+10. An employee cannot be the lead of multiple teams.
+11. Team capacity is measured in FTE.
+12. When a Team Lead creates a new team, the creating employee is automatically assigned as the team's lead and becomes a member of that team.
+13. A Team Lead can create a team and edit their own team.
+14. An HR Admin can change team leads, close or reopen teams, and move employees between teams.
+15. A team can only be closed when its team lead is its last active member. Closing the team releases the team-lead assignment.
+16. A team can only be reopened if it has an active, eligible team lead.
+
+### 2.2 Team Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/teams` | Create a team |
+| GET | `/api/teams` | Retrieve all teams |
+| GET | `/api/teams/{team_id}` | Retrieve a team by ID |
+| PUT | `/api/teams/{team_id}` | Update team details |
+| PATCH | `/api/teams/{team_id}/status` | Close or reopen a team (HR Admin only) |
+| PATCH | `/api/teams/{team_id}/lead` | Assign or change team lead (HR Admin only) |
+| GET | `/api/teams/{team_id}/capacity` | Retrieve team capacity summary |
+
+**Permission summary:**
+
+- **Team Lead:** Create a team and edit their own team.
+- **HR Admin:** Change team leads, close/reopen teams, and move employees between teams.
+### 2.3 Create a Team
+
+**Endpoint:** `POST /api/teams`
+
+**Purpose:** Creates a new team in the system.
+
+**Request Body:**
 
 ```json
 {
-  "error": {
-    "code": "INSUFFICIENT_ENTITLEMENT",
-    "message": "Not enough leave days left.",
-    "details": { "requestedDays": 5, "availableDays": 3 }
-  }
+  "name": "Development",
+  "description": "Software development team",
+  "min_required_fte": 5.0
 }
 ```
 
-| HTTP | `code` | When |
-|---|---|---|
-| 400 | `VALIDATION_ERROR` | Wrong JSON, missing field, `endDate` before `startDate` |
-| 401 | `UNAUTHENTICATED` | Missing/invalid token or API key |
-| 403 | `FORBIDDEN` | Role not allowed (e.g. employee calls HR endpoint) |
-| 404 | `NOT_FOUND` | Unknown ID |
-| 409 | `OVERLAPPING_ABSENCE` | Employee already has a REQUESTED/APPROVED absence in this period |
-| 409 | `INVALID_STATUS` | e.g. approving a request that is already CANCELLED |
-| 422 | `INSUFFICIENT_ENTITLEMENT` | Not enough remaining days (only for types that deduct) |
-| 422 | `BLACKOUT_PERIOD` | Period hits a blackout with `mode = BLOCK` |
-| 422 | `NO_WORKING_DAYS` | Period contains only weekends/holidays |
-| 422 | `CANCEL_NOT_ALLOWED` | Cancelling an approved absence that has already started |
-| 422 | `INVALID_SUBSTITUTE` | Substitute is the requester or not in the same team |
+**Field details:**
 
----
-
-## 2. Endpoint overview
-
-| Module | Method | Path | Roles |
+| Field | Type | Required | Description |
 |---|---|---|---|
-| System | GET | `/health` | public |
-| Auth | POST | `/auth/demo-login` | public (demo only) |
-| Teams | GET | `/teams` | all users |
-| Teams | GET | `/teams/{teamId}` | all users |
-| Teams | PATCH | `/teams/{teamId}` | HR_ADMIN, TEAM_LEAD of this team |
-| Teams | GET | `/teams/{teamId}/employees` | members of team, HR_ADMIN |
-| Employees | GET | `/employees/me` | all users |
-| Employees | GET | `/employees/{employeeId}` | HR_ADMIN, TEAM_LEAD of the employee |
-| Absence types | GET | `/absence-types` | all users |
-| Absence types | POST | `/admin/absence-types` | HR_ADMIN |
-| Absence types | PATCH | `/admin/absence-types/{typeId}` | HR_ADMIN |
-| Absences | POST | `/absences` | EMPLOYEE, TEAM_LEAD |
-| Absences | POST | `/absences/preview` | EMPLOYEE, TEAM_LEAD |
-| Absences | GET | `/absences/me` | all users |
-| Absences | GET | `/absences/{absenceId}` | owner, deciding TEAM_LEAD, HR_ADMIN |
-| Absences | POST | `/absences/{absenceId}/cancel` | owner, HR_ADMIN |
-| Approvals | GET | `/approvals/pending` | TEAM_LEAD, HR_ADMIN |
-| Approvals | GET | `/absences/{absenceId}/capacity-impact` | TEAM_LEAD, HR_ADMIN |
-| Approvals | POST | `/absences/{absenceId}/approve` | TEAM_LEAD of team, HR_ADMIN for Team Leads |
-| Approvals | POST | `/absences/{absenceId}/reject` | same as approve |
-| Entitlements | GET | `/employees/me/entitlements` | all users |
-| Entitlements | GET | `/employees/{employeeId}/entitlements` | HR_ADMIN, TEAM_LEAD of employee |
-| Entitlements | POST | `/admin/entitlements` | HR_ADMIN |
-| Entitlements | PATCH | `/admin/entitlements/{entitlementId}` | HR_ADMIN |
-| Entitlements | POST | `/admin/entitlements/carry-over` | HR_ADMIN |
-| Absence rule | GET | `/admin/absence-rule` | HR_ADMIN |
-| Absence rule | PUT | `/admin/absence-rule` | HR_ADMIN |
-| Blackouts | GET | `/blackout-periods` | all users |
-| Blackouts | POST | `/admin/blackout-periods` | HR_ADMIN |
-| Blackouts | PATCH | `/admin/blackout-periods/{id}` | HR_ADMIN |
-| Blackouts | DELETE | `/admin/blackout-periods/{id}` | HR_ADMIN |
-| Calendar | GET | `/teams/{teamId}/calendar` | members of team, HR_ADMIN |
-| Calendar | GET | `/employees/me/calendar.ics` | all users |
-| Capacity | GET | `/teams/{teamId}/capacity` | TEAM_LEAD of team, HR_ADMIN |
-| Capacity gaps | GET | `/teams/{teamId}/capacity-gaps` | TEAM_LEAD of team, HR_ADMIN |
-| Capacity gaps | POST | `/capacity-gaps/{gapId}/request` | TEAM_LEAD of team |
-| Capacity gaps | POST | `/capacity-gaps/{gapId}/resolve` | TEAM_LEAD of team, HR_ADMIN |
-| Audit | GET | `/admin/audit-log` | HR_ADMIN |
-| Integration in | PUT | `/integrations/employees/{externalRef}` | SYSTEM (G2) |
-| Integration in | PUT | `/integrations/planned-hires/{sourceRef}` | SYSTEM (G1) |
-| Integration in | DELETE | `/integrations/planned-hires/{sourceRef}` | SYSTEM (G1) |
-| Integration in | PUT | `/integrations/trainings/{sourceRef}` | SYSTEM (G4) |
-| Integration in | DELETE | `/integrations/trainings/{sourceRef}` | SYSTEM (G4) |
-| Integration in | PUT | `/integrations/external-experts/{sourceRef}` | SYSTEM (G6) |
-| Integration in | DELETE | `/integrations/external-experts/{sourceRef}` | SYSTEM (G6) |
+| name | string | Yes | Unique team name |
+| description | string | No | Description of the team |
+| min_required_fte | number | Yes | Minimum required team capacity in FTE |
 
-Outgoing calls to G1, G6 and G5 are described in section 12.
+**Successful Response: `201 Created`**
 
----
-
-## 3. System and demo login
-
-### `GET /health`
-```json
-{ "status": "ok", "database": "ok", "version": "0.2.0" }
-```
-
-### `POST /auth/demo-login`
-Simple role selection for the demo (A). The frontend shows a list of demo users; the user picks one.
-
-Request:
-```json
-{ "employeeId": 102 }
-```
-Response `200`:
-```json
-{
-  "accessToken": "eyJhbGciOi...",
-  "tokenType": "Bearer",
-  "employee": { "id": 102, "name": "Rahul Sharma", "role": "EMPLOYEE", "teamId": 10 }
-}
-```
-All further calls send `Authorization: Bearer <accessToken>`.
-
----
-
-## 4. Teams and employees
-
-### `GET /teams/{teamId}`
-```json
-{
-  "id": 10,
-  "name": "Sales",
-  "leadId": 101,
-  "department": "Sales",
-  "minRequiredPeople": 4
-}
-```
-
-### `PATCH /teams/{teamId}` – set required capacity
-Required capacity is **one number per team**: `minRequiredPeople` (A). (OPEN: who sets it – HR Admin or Team Lead? Both allowed for now.)
-```json
-{ "minRequiredPeople": 5 }
-```
-Response `200`: the updated team. Change is written to the audit log.
-
-### `GET /employees/me`
-```json
-{
-  "id": 102,
-  "externalRef": "G2-5531",
-  "name": "Rahul Sharma",
-  "email": "rahul@example.com",
-  "teamId": 10,
-  "role": "EMPLOYEE",
-  "employmentType": "INTERNAL",
-  "startDate": "2026-12-01",
-  "endDate": null,
-  "workingTimeShare": 1.0
-}
-```
-`pseudonymId` is **never** returned by any user-facing endpoint.
-
-### `GET /teams/{teamId}/employees`
-Used e.g. for the substitute dropdown. Ordinary employees get only `id` and `name`; Team Lead and HR Admin get the full employee object.
-```json
-[
-  { "id": 101, "name": "Maria Weber" },
-  { "id": 110, "name": "Jonas Klein" }
-]
-```
-
----
-
-## 5. Absence types
-
-An absence type is a row in the `ABSENCE_TYPE` table. Requests point to it with `typeId`.
-
-### `GET /absence-types`
-```json
-[
-  { "id": 1, "name": "Vacation",      "deductsFromEntitlement": true  },
-  { "id": 2, "name": "Special leave", "deductsFromEntitlement": false },
-  { "id": 3, "name": "Other",         "deductsFromEntitlement": false }
-]
-```
-Initial types: Vacation, Special leave, Other (A). **Sick leave is out of scope** (A) – it is health
-data (GDPR Art. 9).
-
-### `POST /admin/absence-types` · `PATCH /admin/absence-types/{typeId}`
-```json
-{ "name": "Parental leave", "deductsFromEntitlement": false }
-```
-
----
-
-## 6. Absence requests (R1)
-
-Status flow:
-```
-REQUESTED ──approve──► APPROVED ──cancel (before start)──► CANCELLED
-    │  └──cancel─────────────────────────────────────────► CANCELLED
-    └──reject──► REJECTED
-```
-
-### `POST /absences/preview`
-Same body as `POST /absences`. Nothing is saved. The frontend calls it while the user fills the form
-to show working days, remaining balance and warnings before submitting.
-```json
-{
-  "workingDays": 2.5,
-  "remainingDaysAfter": 17.5,
-  "warnings": [ { "code": "BLACKOUT_WARN", "message": "Year-end closing (15.12.–05.01.)" } ]
-}
-```
-
-### `POST /absences`
-Request:
-```json
-{
-  "typeId": 1,
-  "startDate": "2026-12-10",
-  "endDate": "2026-12-12",
-  "halfDayStart": false,
-  "halfDayEnd": true,
-  "substituteId": 110,
-  "reason": "Family event"
-}
-```
-
-| Field | Required | Rule |
-|---|---|---|
-| `typeId` | yes | Must exist in `ABSENCE_TYPE` |
-| `startDate`, `endDate` | yes | `endDate ≥ startDate`; `startDate` not in the past |
-| `halfDayStart`, `halfDayEnd` | no (default `false`) | First/last day counts as 0.5. If start = end, only one of them may be `true` |
-| `substituteId` | no (A: optional, no acceptance step) | Same team, not the requester |
-| `reason` | no | **Private.** Only the requester and HR Admin can read it. Team Lead sees only the type (A). Never in the calendar, never sent to other groups |
-
-Backend checks, in this order:
-1. Validation (fields, dates) → `400`
-2. `workingDays` = working days in range (Mon–Fri, minus Hesse holidays, minus half days) → `422 NO_WORKING_DAYS` if 0
-3. Overlap with own REQUESTED/APPROVED absences → `409 OVERLAPPING_ABSENCE`
-4. Blackout periods for the employee's team or company-wide: `BLOCK` → `422 BLACKOUT_PERIOD` (A: hard block); `WARN` → request is saved, warning returned
-5. If type deducts: `workingDays ≤ remaining − pending` → else `422 INSUFFICIENT_ENTITLEMENT`
-6. Substitute rules → `422 INVALID_SUBSTITUTE`. If substitute is absent in the same period → warning only (OPEN)
-
-Response `201`:
-```json
-{
-  "id": 5,
-  "employeeId": 102,
-  "typeId": 1,
-  "typeName": "Vacation",
-  "startDate": "2026-12-10",
-  "endDate": "2026-12-12",
-  "halfDayStart": false,
-  "halfDayEnd": true,
-  "workingDays": 2.5,
-  "status": "REQUESTED",
-  "substituteId": 110,
-  "reason": "Family event",
-  "decidedBy": null,
-  "decidedAt": null,
-  "createdAt": "2026-11-13T09:00:00Z",
-  "warnings": []
-}
-```
-
-### `GET /absences/me?year=2026&status=REQUESTED`
-List of the caller's own absences (same object as above).
-
-### `GET /absences/{absenceId}`
-Same object. For a Team Lead the field `reason` is **removed**.
-
-### `POST /absences/{absenceId}/cancel`
-No body. Allowed when status is `REQUESTED`, or `APPROVED` and `startDate` is still in the future (A).
-Response `200` with `status: "CANCELLED"`. If the absence was approved, its days are given back to
-the entitlement and a `ABSENCE_CANCELLED` event is sent to G5.
-
----
-
-## 7. Approval (R2)
-
-Who decides (A):
-- Request of an employee → **Team Lead** of the employee's team
-- Request of a Team Lead → **HR Admin**
-- Nobody may decide their own request
-
-### `GET /approvals/pending`
-```json
-[
-  {
-    "id": 5,
-    "employeeId": 102,
-    "employeeName": "Rahul Sharma",
-    "typeName": "Vacation",
-    "startDate": "2026-12-10",
-    "endDate": "2026-12-12",
-    "workingDays": 2.5,
-    "substituteId": 110,
-    "createdAt": "2026-11-13T09:00:00Z"
-  }
-]
-```
-
-### `GET /absences/{absenceId}/capacity-impact`
-The "view on capacity" from R2: what happens to the team if this request is approved.
-```json
-{
-  "absenceId": 5,
-  "teamId": 10,
-  "minRequiredPeople": 4,
-  "days": [
-    { "date": "2026-12-10", "availableNow": 5.0, "availableIfApproved": 4.0, "gapIfApproved": 0 },
-    { "date": "2026-12-11", "availableNow": 4.5, "availableIfApproved": 3.5, "gapIfApproved": 0.5 }
-  ],
-  "causesGap": true
-}
-```
-
-### `POST /absences/{absenceId}/approve`
-No body. Response `200`:
-```json
-{ "id": 5, "status": "APPROVED", "decidedBy": 101, "decidedAt": "2026-11-20T10:00:00Z", "warnings": [] }
-```
-Effects: `usedDays` of the entitlement increases (only if the type deducts), capacity gaps are
-recalculated, event `ABSENCE_APPROVED` to G5, audit log entry.
-
-(OPEN – customer question 3: if approval causes a gap, is it **blocked**, **warned** or only **flagged**?
-Proposal: allowed, with a warning `CAUSES_CAPACITY_GAP` in `warnings` and a new OPEN capacity gap.)
-
-### `POST /absences/{absenceId}/reject`
-No body (the data model has no rejection-comment field). Response `200` with `status: "REJECTED"`.
-
----
-
-## 8. Entitlements and carry-over (R3)
-
-Formula (from data model): **remaining = totalDays + carryOverDays − usedDays**
-
-### `GET /employees/me/entitlements?year=2026`
 ```json
 {
   "id": 1,
-  "employeeId": 102,
-  "year": 2026,
-  "totalDays": 30,
-  "carryOverDays": 3,
-  "carryOverDeadline": "2026-03-31",
-  "usedDays": 12,
-  "pendingDays": 2.5,
-  "remainingDays": 21
+  "team_ref": null,
+  "name": "Development",
+  "description": "Software development team",
+  "min_required_fte": 5.0,
+  "team_lead_employee_id": 3,
+  "status": "ACTIVE"
 }
 ```
-`pendingDays` (sum of REQUESTED absences) is calculated, not stored. It does **not** reduce
-`remainingDays`; the UI can show "21 days left, 2.5 pending".
 
-### Rules
-- **Default** `totalDays` = 30 per year (A).
-- **Pro rata** (A): for employees who start or leave during the year, and for part-time:
-  `totalDays = 30 × (months employed in year / 12) × workingTimeShare`, rounded to 0.5.
-  Example: start 1 July, full-time → 30 × 6/12 × 1.0 = **15**.
-- The entitlement for the start year is created **automatically** when G2 sends a new employee.
-- Days are taken from `carryOverDays` first. Carry-over not used by the deadline expires.
+**Validation Rules:**
 
-### `POST /admin/entitlements` – create (e.g. next year)
-```json
-{ "employeeId": 102, "year": 2027, "totalDays": 30, "carryOverDays": 0 }
-```
+1. `name` is mandatory and cannot be blank.
+2. Leading and trailing whitespace must be removed from the name.
+3. Team names must be unique, ignoring case.
+4. `min_required_fte` must be greater than or equal to zero.
+5. `description` is optional.
+6. The system automatically generates the team ID.
+7. The team status defaults to `ACTIVE`.
+8. When a Team Lead creates a team, the creating employee is automatically assigned as its Team Lead and becomes a member of that team.
 
-### `PATCH /admin/entitlements/{entitlementId}` – HR correction
-```json
-{ "totalDays": 28 }
-```
-Every change is written to `AUDIT_LOG` with old and new value.
+**Error Responses:**
 
-### `POST /admin/entitlements/carry-over`
-Year-end job, triggered by HR (for the demo; later a scheduled job).
-```json
-{ "fromYear": 2026 }
-```
-For each employee: `carryOverDays(2027) = min(remaining(2026), maxCarryOverDays)`.
-Response `200`: `{ "processed": 42 }`.
+| HTTP Status | Error Code | Condition |
+|---|---|---|
+| 400 Bad Request | — | Invalid request data |
+| 401 Unauthorized | — | User is not authenticated |
+| 403 Forbidden | — | User does not have permission to create a team |
+| 409 Conflict | `TEAM_NAME_TAKEN` | A team with the same normalized name already exists |
+| 422 Unprocessable Entity | — | Field validation failed |
+| 500 Internal Server Error | — | Unexpected server error |
 
-### `GET /admin/absence-rule` · `PUT /admin/absence-rule`
-One global rule (data model `ABSENCE_RULE`).
-```json
-{ "maxCarryOverDays": 5, "carryOverDeadline": "03-31" }
-```
-Defaults: 5 days, 31 March (A). `carryOverDeadline` is stored as day+month because it repeats every year.
 
----
 
-## 9. Blackout periods (R3)
 
-### `GET /blackout-periods?teamId=10`
-Returns company-wide periods (`teamId: null`) and those for the team.
 
-### `POST /admin/blackout-periods`
-```json
-{
-  "teamId": 10,
-  "startDate": "2026-12-15",
-  "endDate": "2027-01-05",
-  "description": "Year-end closing",
-  "mode": "BLOCK"
-}
-```
-| Field | Rule |
-|---|---|
-| `teamId` | `null` = whole company. Both company-wide and per team are possible (A) |
-| `mode` | `BLOCK` = request is refused · `WARN` = request allowed, Team Lead sees a warning. Default `BLOCK` (A) |
+### 2.4 Retrieve All Teams
 
-Existing requests are **not** changed when a new blackout is created (OPEN: confirm).
+**Endpoint:** `GET /api/teams`
 
----
+**Purpose:** Retrieves all teams from the system.
 
-## 10. Calendar and notifications (R7)
+**Request Parameters:** None required.
 
-### `GET /teams/{teamId}/calendar?from=2026-12-01&to=2026-12-31`
-Role-based masking. Colleagues only see **"absent"** – no type, no reason.
+**Successful Response: `200 OK`**
 
-Ordinary employee:
-```json
-{
-  "teamId": 10,
-  "entries": [
-    { "employeeId": 102, "name": "Rahul Sharma", "startDate": "2026-12-10", "endDate": "2026-12-12", "label": "ABSENT" }
-  ]
-}
-```
-Team Lead / HR Admin additionally get `typeName`, `status` (incl. REQUESTED) and `substituteId`.
-Training periods from G4 are shown as `"label": "ABSENT"` for colleagues and `"TRAINING"` for the Team Lead.
-Only APPROVED absences are shown to colleagues.
-
-### `GET /employees/me/calendar.ics`
-iCalendar file (`text/calendar`) with the caller's own approved absences, for import into Outlook/Google.
-
-### Notifications
-(OPEN) Proposal for MVP: write notifications to the log / show in-app on the next page load:
-- Team Lead: new request to decide
-- Employee: request approved / rejected
-- Substitute: you were named as substitute
-- Team Lead: new capacity gap
-
-The data model has no NOTIFICATION table yet. Decide whether to add one or use e-mail.
-
----
-
-## 11. Capacity and capacity gaps (R5, R6)
-
-### Capacity formula (per team, per working day)
-
-```
-available(team, day) =
-    Σ workingTimeShare of active internal employees   ← G2   (startDate ≤ day ≤ endDate)
-  + 1.0 × planned hires with startDate ≤ day           ← G1
-  + 1.0 × external experts with startDate ≤ day ≤ endDate ← G6  (A: full capacity)
-  − Σ workingTimeShare of employees on APPROVED absence ← own data (half day = × 0.5)
-  − Σ workingTimeShare of employees in training         ← G4
-
-gap(team, day) = max(0, minRequiredPeople − available)
-```
-
-Rules:
-- Part-timers count with their `workingTimeShare` (A). **(OPEN: team confirms FTE instead of pure headcount.)**
-- An employee who is absent **and** in training on the same day is subtracted **once**.
-- Weekends and Hesse public holidays are not calculated.
-- A planned hire disappears from the calculation when G2 sends the real employee (see 12.1).
-- External capacity disappears after the expert's `endDate`.
-- Outlook horizon: default **3 months**, maximum **6 months** (A).
-
-### `GET /teams/{teamId}/capacity?from=2027-01-04&to=2027-01-08`
-```json
-{
-  "teamId": 10,
-  "minRequiredPeople": 4,
-  "days": [
-    {
-      "date": "2027-01-05",
-      "employees": 5.5,
-      "plannedHires": 0,
-      "externalExperts": 1.0,
-      "absent": 2.0,
-      "inTraining": 1.0,
-      "available": 3.5,
-      "required": 4,
-      "gap": 0.5
-    }
-  ]
-}
-```
-`from`/`to` are optional (default: today + 3 months). Range > 6 months → `400`.
-
-### Capacity gaps
-
-The system recalculates gaps whenever capacity changes (approval, cancellation, any integration call,
-change of `minRequiredPeople`). Consecutive days with a gap become **one** `CAPACITY_GAP` row;
-`missingPeople` = largest gap in that period.
-
-Status flow (A: Team Lead confirms, Team Lead chooses G1 or G6):
-```
-OPEN ──Team Lead requests hire──────► REQUESTED_HIRE   ──► RESOLVED
-     └─Team Lead requests expert────► REQUESTED_EXPERT ──► RESOLVED
-     └─capacity back to normal / resolve ──────────────────► RESOLVED
-```
-
-### `GET /teams/{teamId}/capacity-gaps?status=OPEN`
 ```json
 [
   {
     "id": 1,
-    "teamId": 10,
-    "startDate": "2027-01-05",
-    "endDate": "2027-01-16",
-    "missingPeople": 2,
-    "status": "OPEN",
-    "requestedFrom": null
+    "team_ref": null,
+    "name": "Development",
+    "description": "Software development team",
+    "min_required_fte": 5.0,
+    "team_lead_employee_id": 3,
+    "status": "ACTIVE"
+  },
+  {
+    "id": 2,
+    "team_ref": null,
+    "name": "Quality Assurance",
+    "description": "Testing and quality team",
+    "min_required_fte": 3.0,
+    "team_lead_employee_id": null,
+    "status": "ACTIVE"
   }
 ]
 ```
 
-### `POST /capacity-gaps/{gapId}/request`
-Team Lead confirms the gap and chooses where to send it.
-```json
-{ "target": "GROUP1", "role": "Sales Analyst" }
-```
-| `target` | Effect |
+**Response Fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| id | integer | Unique team ID |
+| name | string | Team name |
+| description | string/null | Team description |
+| min_required_fte | number | Minimum required FTE |
+| team_lead_employee_id | integer/null | Assigned team lead employee ID |
+| status | string | ACTIVE or INACTIVE |
+
+**Business Rules:**
+
+1. Return all teams, including active and inactive teams.
+2. Return an empty array (`[]`) if no teams exist.
+3. Do not include employee details in this response; use the dedicated employee endpoints when needed.
+
+**Error Responses:**
+
+| Status | Condition |
 |---|---|
-| `GROUP1` | Call G1 (vacancy request), status → `REQUESTED_HIRE`, `requestedFrom = "GROUP1"` |
-| `GROUP6` | Call G6 (external expert request), status → `REQUESTED_EXPERT`, `requestedFrom = "GROUP6"` |
+| 500 Internal Server Error | Unexpected server-side error |
 
-Response `200`: updated gap. If the other group is not reachable → `502 DOWNSTREAM_UNAVAILABLE`,
-status stays `OPEN`, the Team Lead can retry.
 
-### `POST /capacity-gaps/{gapId}/resolve`
-Manually close a gap. Status → `RESOLVED`.
+### 2.5 Retrieve a Team by ID
+
+**Endpoint:** `GET /api/teams/{team_id}`
+
+**Purpose:** Retrieves the details of a specific team using its unique ID.
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| team_id | integer | Yes | Unique ID of the team |
+
+**Example Request:**
+
+```http
+GET /api/teams/1
+```
+
+**Successful Response: `200 OK`**
+
+```json
+{
+  "id": 1,
+  "team_ref": null,
+  "name": "Development",
+  "description": "Software development team",
+  "min_required_fte": 5.0,
+  "team_lead_employee_id": 3,
+  "status": "ACTIVE"
+}
+```
+
+**Error Responses:**
+
+| Status | Condition | Example response |
+|---|---|---|
+| 404 Not Found | No team exists with the given ID | `{"detail": "Team not found."}` |
+| 422 Unprocessable Entity | Invalid team ID format | FastAPI validation error |
+| 500 Internal Server Error | Unexpected server-side error | Generic server error |
+
+**Business Rules:**
+
+1. The system must verify that the requested team exists.
+2. Return only the requested team's details.
+3. Inactive teams can also be retrieved.
+
+### 2.6 Update a Team
+
+**Endpoint:** `PUT /api/teams/{team_id}`
+
+**Purpose:** Updates the details of an existing team.
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| team_id | integer | Yes | Unique ID of the team to update |
+
+**Request Body:**
+
+```json
+{
+  "name": "Software Development",
+  "description": "Application development team",
+  "min_required_fte": 6.0
+}
+```
+
+**Field Details:**
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| name | string | Yes | Updated team name |
+| description | string or null | Yes | Updated team description; use null to clear the existing description |
+| min_required_fte | number | Yes | Updated minimum required FTE |
+
+**Successful Response: `200 OK`**
+
+```json
+{
+  "id": 1,
+  "team_ref": null,
+  "name": "Software Development",
+  "description": "Application development team",
+  "min_required_fte": 6.0,
+  "team_lead_employee_id": 3,
+  "status": "ACTIVE"
+}
+```
+
+**Authorization:**
+
+- A Team Lead can update only the team they lead.
+- HR Admin permissions for editing team details must be confirmed before being specified.
+
+**Validation Rules:**
+
+1. The team must exist before updating.
+2. The requesting Team Lead must be assigned to the requested team.
+3. The team name cannot be blank.
+4. Team names must remain unique, ignoring case and leading/trailing whitespace.
+5. `min_required_fte` must be greater than or equal to zero.
+6. The existing team status and assigned team lead must remain unchanged.
+7. The system must automatically update the `updated_at` timestamp.
+
+**Error Responses:**
+
+| Status | Error Code | Condition |
+|---|---|---|
+| 403 Forbidden | — | The requesting Team Lead does not lead the requested team |
+| 404 Not Found | — | Team does not exist |
+| 409 Conflict | `TEAM_NAME_TAKEN` | Another team already uses the requested normalized name |
+| 422 Unprocessable Entity | — | Invalid request data |
+| 500 Internal Server Error | — | Unexpected server-side error |
+
+### 2.7 Activate or Deactivate a Team
+
+**Endpoint:** `PATCH /api/teams/{team_id}/status`
+
+**Purpose:** Closes or reopens an existing team without permanently deleting it.
+
+**Authorization:** HR Admin only.
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| team_id | integer | Yes | Unique ID of the team |
+
+**Request Body:**
+
+```json
+{
+  "status": "INACTIVE"
+}
+```
+
+Allowed values: `ACTIVE`, `INACTIVE`.
+
+- `INACTIVE`: Closes the team.
+- `ACTIVE`: Reopens the team.
+
+**Successful Response: `200 OK`**
+
+Example when closing a team:
+
+```json
+{
+  "id": 1,
+  "name": "Development",
+  "team_lead_employee_id": null,
+  "status": "INACTIVE"
+}
+```
+
+Example when reopening a team:
+
+```json
+{
+  "id": 1,
+  "name": "Development",
+  "team_lead_employee_id": 3,
+  "status": "ACTIVE"
+}
+```
+
+**Validation Rules:**
+
+1. The team must exist.
+2. Only `ACTIVE` and `INACTIVE` are accepted.
+3. Only an HR Admin can change the team status.
+4. A team can be closed only when its designated Team Lead is its last active member.
+5. A team cannot be closed while other active team members remain.
+6. When a team is closed, its Team Lead assignment is released.
+7. A team can only be reopened if it has an active and eligible Team Lead.
+8. Closing or reopening a team must not permanently delete the team or its associated records.
+9. The system automatically updates the `updated_at` timestamp.
+
+**Error Responses:**
+
+| Status | Error Code | Condition |
+|---|---|---|
+| 403 Forbidden | — | The requesting user is not an HR Admin |
+| 404 Not Found | `NOT_FOUND` | Team does not exist |
+| 409 Conflict | `TEAM_HAS_ACTIVE_MEMBERS` | The team has active members other than its Team Lead, so it cannot be closed |
+| 409 Conflict | `TEAM_HAS_NO_ACTIVE_LEAD` | The team cannot be reopened because it does not have an active, eligible Team Lead |
+| 422 Unprocessable Entity | `VALIDATION_ERROR` | Invalid status value |
+| 500 Internal Server Error | `INTERNAL_SERVER_ERROR` | Unexpected server-side error |
+
+### 2.8 Assign or Change Team Lead
+
+**Endpoint:** `PATCH /api/teams/{team_id}/lead`
+
+**Purpose:** Assigns a Team Lead to a team or changes the existing Team Lead.
+
+**Authorization:** HR Admin only.
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| team_id | integer | Yes | Unique ID of the team |
+
+**Request Body:**
+
+```json
+{
+  "teamLeadEmployeeId": 7
+}
+```
+
+The `teamLeadEmployeeId` field identifies the employee who should become the team's Team Lead.
+
+**Successful Response: `200 OK`**
+
+Example:
+
+```json
+{
+  "id": 1,
+  "name": "Development",
+  "team_lead_employee_id": 7,
+  "status": "ACTIVE"
+}
+```
+
+**Validation Rules:**
+
+1. The team must exist and be active.
+2. The proposed Team Lead employee must exist and have `ACTIVE` status.
+3. The proposed Team Lead must have an active user account.
+4. An employee with the `HR_ADMIN` role cannot be designated as a Team Lead.
+5. The proposed employee must belong to the same team.
+6. An employee cannot be the Team Lead of multiple teams.
+7. Only an HR Admin can assign or change a Team Lead.
+8. The system automatically updates the `updated_at` timestamp.
+
+**Error Responses:**
+
+| Status | Error Code | Condition |
+|---|---|---|
+| 403 Forbidden | — | The requesting user is not an HR Admin |
+| 404 Not Found | `NOT_FOUND` | Team or employee does not exist |
+| 409 Conflict | `LEAD_NOT_ELIGIBLE` | Proposed Team Lead is inactive, has no active user account, or has the HR Admin role |
+| 409 Conflict | `ALREADY_TEAM_LEAD` | Proposed employee is already the Team Lead of another team |
+| 422 Unprocessable Entity | `VALIDATION_ERROR` | Invalid request data |
+| 500 Internal Server Error | `INTERNAL_SERVER_ERROR` | Unexpected server-side error |
+
+### 2.9 Retrieve Team Capacity Summary
+
+**Endpoint:** `GET /api/teams/{team_id}/capacity`
+
+**Purpose:** Retrieves the current capacity summary of a specific team, measured in Full-Time Equivalents (FTE).
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| team_id | integer | Yes | Unique ID of the team |
+
+**Successful Response: `200 OK`**
+
+```json
+{
+  "team_id": 1,
+  "team_name": "Development",
+  "min_required_fte": 5.0,
+  "assigned_fte": 4.0,
+  "capacity_gap_fte": -1.0,
+  "active_employee_count": 5
+}
+```
+
+**Response Fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| team_id | integer | Unique team ID |
+| team_name | string | Team name |
+| min_required_fte | number | Minimum required team capacity |
+| assigned_fte | number | Total assigned FTE of eligible employees |
+| capacity_gap_fte | number | Assigned FTE minus minimum required FTE |
+| active_employee_count | integer | Number of eligible active employees |
+
+**Calculation Rules:**
+
+1. Capacity is measured in FTE, not simply employee headcount.
+2. `assigned_fte` is calculated by summing the `working_time_share` of eligible active employees assigned to the team.
+3. Employees with inactive status are excluded.
+4. Employees whose contract end date is in the past are excluded.
+5. `capacity_gap_fte` = `assigned_fte` - `min_required_fte`.
+6. A negative capacity gap indicates a shortage; zero indicates sufficient capacity; a positive value indicates capacity above the minimum requirement.
+7. If no eligible employees exist, `assigned_fte` and `active_employee_count` are both zero.
+8. Employees whose `start_date` is in the future are excluded from the current capacity calculation.
+9. An employee with an `end_date` equal to today is still counted; employees with an `end_date` before today are excluded.
+
+**Scope Limitation:**
+
+This is the initial capacity summary. It does not yet account for approved absences, training blocks or external experts. These can be incorporated in a later capacity calculation.
+
+**Error Responses:**
+
+| Status | Condition | Example response |
+|---|---|---|
+| 404 Not Found | Team does not exist | `{"detail": "Team not found."}` |
+| 500 Internal Server Error | Unexpected server-side error | Generic server error |
 
 ---
 
-## 12. Integrations with other groups (R4, R5, R6, R8)
+## 3. Employee API Contracts
 
-General rules for all incoming calls:
-- Auth with `X-API-Key` (one key per group).
-- **Idempotent:** we use `PUT` with the other group's ID in the URL. Sending the same record twice
-  **updates** it, never creates a duplicate (answers the "G2 sends the same employee twice" question).
-  Response `201` when created, `200` when updated.
-- **Cancellation:** `DELETE` with the same ID. Response `204`. Unknown ID → `204` as well (idempotent).
-- Every call is written to `AUDIT_LOG` with `actorId = null` and the group name.
-- After each call, capacity gaps are recalculated.
+**Responsible implementation:** Member 3
 
-### 12.1 G2 Onboarding → G3: new employee
-`PUT /integrations/employees/{externalRef}`
-```json
-{
-  "name": "Rahul Sharma",
-  "email": "rahul@example.com",
-  "teamId": 10,
-  "role": "EMPLOYEE",
-  "employmentType": "INTERNAL",
-  "startDate": "2026-12-01",
-  "endDate": null,
-  "workingTimeShare": 1.0,
-  "plannedHireRef": "G1-778"
-}
-```
-Effects: create/update `EMPLOYEE`, generate `pseudonymId`, create the pro-rata `ENTITLEMENT` for the
-start year. If `plannedHireRef` is given, the matching `PLANNED_HIRE` is removed so the person is not
-counted twice. (OPEN: agree `plannedHireRef` with G1 and G2.)
+### 3.1 Employee Business Rules
 
-### 12.2 G1 Recruiting → G3: planned hire
-`PUT /integrations/planned-hires/{sourceRef}` · `DELETE /integrations/planned-hires/{sourceRef}`
-```json
-{ "teamId": 10, "role": "Sales Analyst", "startDate": "2027-02-01" }
-```
-Counted in capacity from `startDate` (A). `DELETE` = hire cancelled.
+1. An employee may exist without being assigned to a team. In this case, `team_id` is `null`.
+2. An employee can belong to only one team at a time.
+3. An employee may be assigned only to an existing active team.
+4. Employee email addresses must be unique.
+5. `working_time_share` represents the employee's FTE share and must be greater than `0` and less than or equal to `1`.
+6. `employment_type` must be `PERMANENT` or `CONTRACT`.
+7. A permanent employee normally has `end_date` set to `null`.
+8. A contract employee must have an `end_date`, and it cannot be earlier than `start_date`.
+9. Deactivating an employee must not permanently delete the employee or associated records.
+10. Employees whose contracts have expired remain in the system but are excluded from current capacity calculations.
 
-### 12.3 G4 Learning → G3: booked training (blocked time)
-`PUT /integrations/trainings/{sourceRef}` · `DELETE /integrations/trainings/{sourceRef}`
-```json
-{ "employeeRef": "G2-5531", "startDate": "2026-11-10", "endDate": "2026-11-12" }
-```
-`employeeRef` is the G2 ID. Unknown employee → `404 NOT_FOUND`. `DELETE` = booking cancelled.
+### 3.2 Employee Endpoints
 
-### 12.4 G6 External Recruiting → G3: planned external expert
-`PUT /integrations/external-experts/{sourceRef}` · `DELETE /integrations/external-experts/{sourceRef}`
-```json
-{ "teamId": 10, "startDate": "2027-01-05", "endDate": "2027-06-30" }
-```
-Counts as 1.0 capacity between `startDate` and `endDate` (A).
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/employees` | Create a new employee |
+| GET | `/api/employees` | Retrieve employees |
+| GET | `/api/employees/{employee_id}` | Retrieve an employee by ID |
+| PATCH | `/api/employees/{employee_id}` | Update employee details |
+| PATCH | `/api/employees/{employee_id}/status` | Activate or deactivate an employee |
+| GET | `/api/employees/{employee_id}/team` | Retrieve an employee's team information |
 
-### 12.5 G3 → G1 Recruiting: vacancy request (outgoing)
-Sent when the Team Lead chooses `GROUP1`. **Path is owned by G1 – to be agreed.**
-```json
-{
-  "sourceRef": "G3-GAP-1",
-  "teamId": 10,
-  "department": "Sales",
-  "role": "Sales Analyst",
-  "missingPeople": 2,
-  "neededFrom": "2027-01-05",
-  "neededUntil": "2027-01-16"
-}
-```
+### 3.3 Create an Employee
 
-### 12.6 G3 → G6 External Recruiting: expert request (outgoing)
-Sent when the Team Lead chooses `GROUP6`. Direct API call (A), because the dependency slide does
-not show this path. **Path is owned by G6 – to be agreed.**
-```json
-{
-  "sourceRef": "G3-GAP-1",
-  "teamId": 10,
-  "department": "Sales",
-  "role": "Sales Analyst",
-  "missingPeople": 2,
-  "neededFrom": "2027-01-05",
-  "neededUntil": "2027-01-16"
-}
-```
-When G6 later plans an expert for this gap, they call 12.4.
+**Endpoint:** `POST /api/employees`
 
-### 12.7 G3 → G5 People Analytics: pseudonymised events (outgoing)
-**Path is owned by G5 – to be agreed.** Fields sent (A): pseudonym ID, department, broad category,
-dates, days.
+**Purpose:** Creates a new employee. The employee may be created without a team assignment.
+
+**Request Body:**
 
 ```json
 {
-  "eventId": "6f1c2a40-0f7e-4b1e-9a51-0d2d7d3e8a11",
-  "eventType": "ABSENCE_APPROVED",
-  "occurredAt": "2026-11-20T10:00:00Z",
-  "pseudonymId": "P-8f3a21",
-  "department": "Sales",
-  "category": "Vacation",
-  "startDate": "2026-12-10",
-  "endDate": "2026-12-12",
-  "workingDays": 2.5
+  "employee_ref": null,
+  "first_name": "Alex",
+  "last_name": "Miller",
+  "email": "alex.miller@example.com",
+  "team_id": 1,
+  "job_title": "Software Engineer",
+  "employment_type": "PERMANENT",
+  "working_time_share": 1.0,
+  "start_date": "2026-11-01",
+  "end_date": null
 }
 ```
 
-| `eventType` | When |
-|---|---|
-| `ABSENCE_APPROVED` | Request approved |
-| `ABSENCE_CANCELLED` | Approved absence cancelled |
-| `CAPACITY_GAP_OPENED` | New gap (fields: department, startDate, endDate, missingPeople – no person data) |
-| `CAPACITY_GAP_RESOLVED` | Gap resolved |
+To create an employee without a team, set `"team_id": null`.
 
-**Never sent to any group:** `name`, `email`, `reason`, `substituteId`, internal `id`, `externalRef`.
-Pseudonymised is not anonymous – G5 must still protect the data.
+**Field Details:**
 
-Outgoing failures: 3 retries, then logged in `AUDIT_LOG` with `action = "SEND_FAILED"`.
+| Field | Type | Required | Description |
+|---|---|---|---|
+| employee_ref | string or null | No | Optional external/business reference |
+| first_name | string | Yes | Employee's first name |
+| last_name | string | Yes | Employee's last name |
+| email | string | Yes | Unique employee email address |
+| team_id | integer or null | No | Assigned team; null if not yet assigned |
+| job_title | string or null | No | Employee's job title |
+| employment_type | string | Yes | PERMANENT or CONTRACT |
+| working_time_share | number | Yes | FTE share, greater than 0 and at most 1 |
+| start_date | date | Yes | Employment start date |
+| end_date | date or null | Conditional | Required for CONTRACT; normally null for PERMANENT |
 
----
+**Successful Response: `201 Created`**
 
-## 13. Audit log
+```json
+{
+  "id": 1,
+  "employee_ref": null,
+  "first_name": "Alex",
+  "last_name": "Miller",
+  "email": "alex.miller@example.com",
+  "team_id": 1,
+  "job_title": "Software Engineer",
+  "employment_type": "PERMANENT",
+  "working_time_share": 1.0,
+  "start_date": "2026-11-01",
+  "end_date": null,
+  "status": "ACTIVE"
+}
+```
 
-### `GET /admin/audit-log?entity=ENTITLEMENT&from=2026-11-01`
+**Validation Rules:**
+
+1. `first_name`, `last_name` and `email` are mandatory and cannot be blank.
+2. The email address must be unique.
+3. If `team_id` is provided, the team must exist and have `ACTIVE` status.
+4. `employment_type` must be `PERMANENT` or `CONTRACT`.
+5. `working_time_share` must be greater than `0` and less than or equal to `1`.
+6. `start_date` is mandatory.
+7. For `CONTRACT`, `end_date` is mandatory and must not be earlier than `start_date`.
+8. For `PERMANENT`, `end_date` should be `null`.
+9. The employee ID is generated by the system.
+10. The employee status defaults to `ACTIVE`.
+
+**Error Responses:**
+
+| Status | Condition | Example response |
+|---|---|---|
+| 404 Not Found | Supplied team ID does not exist | `{"detail": "Team not found."}` |
+| 409 Conflict | Email address or employee reference already exists | `{"detail": "An employee with this email already exists."}` |
+| 422 Unprocessable Entity | Invalid employment type, FTE share or dates | FastAPI validation error |
+| 500 Internal Server Error | Unexpected server-side error | Generic server error |
+
+### 3.4 Retrieve All Employees
+
+**Endpoint:** `GET /api/employees`
+
+**Purpose:** Retrieves employees from the system.
+
+**Optional Query Parameters:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| team_id | integer | No | Return employees assigned to the specified team |
+| status | string | No | Filter by ACTIVE or INACTIVE |
+
+**Example Request:**
+
+```http
+GET /api/employees?team_id=1&status=ACTIVE
+```
+
+**Successful Response: `200 OK`**
+
 ```json
 [
   {
     "id": 1,
-    "actorId": 101,
-    "entity": "ENTITLEMENT",
-    "action": "UPDATE",
-    "oldValue": { "totalDays": 28 },
-    "newValue": { "totalDays": 30 },
-    "at": "2026-11-20T10:00:00Z"
+    "employee_ref": null,
+    "first_name": "Alex",
+    "last_name": "Miller",
+    "email": "alex.miller@example.com",
+    "team_id": 1,
+    "job_title": "Software Engineer",
+    "employment_type": "PERMANENT",
+    "working_time_share": 1.0,
+    "start_date": "2026-11-01",
+    "end_date": null,
+    "status": "ACTIVE"
+  },
+  {
+    "id": 2,
+    "employee_ref": null,
+    "first_name": "Sam",
+    "last_name": "Taylor",
+    "email": "sam.taylor@example.com",
+    "team_id": null,
+    "job_title": "QA Engineer",
+    "employment_type": "CONTRACT",
+    "working_time_share": 0.5,
+    "start_date": "2026-10-01",
+    "end_date": "2027-03-31",
+    "status": "ACTIVE"
   }
 ]
 ```
-Logged: every create/update/delete of entitlements, absence rule, blackouts, absence types, team
-minimum, every approval/rejection/cancellation, every integration call.
-(OPEN: retention period for absence and audit data – GDPR.)
 
----
+**Business Rules:**
 
-## 14. Changes needed in the data model
+1. Without query parameters, return all employees, including active and inactive employees.
+2. Employees without a team assignment must also be included unless a `team_id` filter is supplied.
+3. If no employees match the filters, return an empty array (`[]`).
+4. The `status` filter accepts only `ACTIVE` or `INACTIVE`.
 
-This contract needs a few fields that are not in Req.pdf yet. Team to agree:
+**Error Responses:**
 
-| Table | Add | Why |
+| Status | Condition |
+|---|---|
+| 422 Unprocessable Entity | Invalid query parameter |
+| 500 Internal Server Error | Unexpected server-side error |
+
+### 3.5 Retrieve an Employee by ID
+
+**Endpoint:** `GET /api/employees/{employee_id}`
+
+**Purpose:** Retrieves the details of a specific employee using the employee ID.
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| employee_id | integer | Yes | Unique employee ID |
+
+**Example Request:**
+
+```http
+GET /api/employees/1
+```
+
+**Successful Response: `200 OK`**
+
+```json
+{
+  "id": 1,
+  "employee_ref": null,
+  "first_name": "Alex",
+  "last_name": "Miller",
+  "email": "alex.miller@example.com",
+  "team_id": 1,
+  "job_title": "Software Engineer",
+  "employment_type": "PERMANENT",
+  "working_time_share": 1.0,
+  "start_date": "2026-11-01",
+  "end_date": null,
+  "status": "ACTIVE"
+}
+```
+
+**Error Responses:**
+
+| Status | Condition | Example response |
 |---|---|---|
-| `ABSENCE_REQUEST` | `halfDayStart` bool, `halfDayEnd` bool | Half days (A) – needed to show the calendar and recalculate days |
-| `ABSENCE_REQUEST` | `createdAt` timestamp | Sorting pending requests, audit |
-| `AUDIT_LOG` | `actorId` nullable + `source` string | Integration calls have no employee as actor |
-| `ABSENCE_RULE` | `carryOverDeadline` as `MM-DD` string instead of date | Deadline repeats every year |
+| 404 Not Found | Employee does not exist | `{"detail": "Employee not found."}` |
+| 422 Unprocessable Entity | Invalid employee ID format | FastAPI validation error |
+| 500 Internal Server Error | Unexpected server-side error | Generic server error |
 
-Data model question for the team: external experts appear both as `EMPLOYEE` with
-`employmentType = EXTERNAL` **and** in `EXTERNAL_EXPERT`. This contract uses **only `EXTERNAL_EXPERT`**
-for capacity. Decide whether `EXTERNAL` employees are needed at all.
+**Business Rules:**
 
----
+1. The system must verify that the employee exists.
+2. Inactive employees can also be retrieved.
+3. The response includes `team_id`, which is `null` when the employee is not assigned to a team.
 
-## 15. Open decisions (bring to team / customer)
 
-| # | Question | Assumption used in this contract |
+### 3.6 Update Employee Details
+
+**Endpoint:** `PATCH /api/employees/{employee_id}`
+
+**Purpose:** Updates an existing employee's details.
+
+**Authorization:** As defined by the employee-management role permissions.
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| employee_id | integer | Yes | Unique ID of the employee |
+
+**Request Body:**
+
+The request body contains the employee fields to be updated.
+
+**Note:** Whether the endpoint accepts partial fields or requires all editable fields is pending confirmation from the implementation team.
+
+**Validation Rules:**
+
+1. The employee must exist.
+2. Submitted field values must satisfy the employee validation rules.
+3. If the employee is currently a Team Lead, changing their team assignment requires the Team Lead to be reassigned first.
+4. An employee who is currently a Team Lead cannot be moved to another team until their Team Lead assignment has been reassigned.
+5. The system automatically updates the `updated_at` timestamp.
+
+**Error Responses:**
+
+| Status | Error Code | Condition |
 |---|---|---|
-| 1 | Capacity unit: headcount or FTE (`workingTimeShare`)? | FTE |
-| 2 | Who sets `minRequiredPeople`? | HR Admin and Team Lead |
-| 3 | Approval that causes a gap: block, warn or flag? | Warn + create gap |
-| 4 | Substitute absent at the same time? | Warning only |
-| 5 | Pro rata also for part-time? | Yes |
-| 6 | Shared `teamId` values across groups | To agree with G1, G2, G6 |
-| 7 | `plannedHireRef` to link G1 hire and G2 employee | To agree with G1, G2 |
-| 8 | Endpoint paths and payloads for G1, G5, G6 (outgoing) | Proposals in 12.5–12.7 |
-| 9 | Notifications: table, e-mail or in-app? | Log only for MVP |
-| 10 | Data retention (GDPR) | Not defined |
-| 11 | New blackout affects already approved requests? | No |
+| 403 Forbidden | — | The requesting user is not authorized to update the employee |
+| 404 Not Found | `NOT_FOUND` | Employee does not exist |
+| 409 Conflict | `TEAM_LEAD_REASSIGN_FIRST` | Employee is currently a Team Lead and must be reassigned before being moved to another team |
+| 422 Unprocessable Entity | `VALIDATION_ERROR` | Submitted employee data is invalid |
+| 500 Internal Server Error | `INTERNAL_SERVER_ERROR` | Unexpected server-side error |
+
+
+### 3.7 Activate or Deactivate an Employee
+
+**Endpoint:** `PATCH /api/employees/{employee_id}/status`
+
+**Purpose:** Changes an employee's status without permanently deleting their record.
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| employee_id | integer | Yes | Unique ID of the employee |
+
+**Request Body:**
+
+```json
+{
+  "status": "INACTIVE"
+}
+```
+
+Allowed values: `ACTIVE`, `INACTIVE`.
+
+- `ACTIVE`: Activates the employee.
+- `INACTIVE`: Deactivates the employee.
+
+**Validation Rules:**
+
+1. The employee must exist.
+2. Only `ACTIVE` and `INACTIVE` are accepted.
+3. An employee who is currently a Team Lead cannot be deactivated until their Team Lead assignment has been reassigned.
+4. Deactivation must not permanently delete the employee or their associated records.
+5. The system automatically updates the `updated_at` timestamp.
+
+**Error Responses:**
+
+| Status | Error Code | Condition |
+|---|---|---|
+| 403 Forbidden | — | The requesting user is not authorized to change employee status |
+| 404 Not Found | `NOT_FOUND` | Employee does not exist |
+| 409 Conflict | `TEAM_LEAD_REASSIGN_FIRST` | Employee is currently a Team Lead and must be reassigned before deactivation |
+| 422 Unprocessable Entity | `VALIDATION_ERROR` | Invalid status value |
+| 500 Internal Server Error | `INTERNAL_SERVER_ERROR` | Unexpected server-side error |
+
+
+
+### 3.8 Retrieve an Employee's Team
+
+**Endpoint:** `GET /api/employees/{employee_id}/team`
+
+**Purpose:** Retrieves the team assigned to a specific employee.
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| employee_id | integer | Yes | Unique employee ID |
+
+**Example Request:**
+
+```http
+GET /api/employees/1/team
+```
+
+**Successful Response when the employee has a team: `200 OK`**
+
+```json
+{
+  "employee_id": 1,
+  "team": {
+    "id": 1,
+    "team_ref": null,
+    "name": "Development",
+    "description": "Software development team",
+    "status": "ACTIVE"
+  }
+}
+```
+
+**Successful Response when the employee has no team: `200 OK`**
+
+```json
+{
+  "employee_id": 1,
+  "team": null
+}
+```
+
+**Business Rules:**
+
+1. The employee must exist.
+2. If the employee has a team assignment, return the assigned team's details.
+3. If the employee is not assigned to a team, return `team: null`.
+4. An inactive employee's existing team assignment can still be retrieved.
+
+**Error Responses:**
+
+| Status | Condition | Example response |
+|---|---|---|
+| 404 Not Found | Employee does not exist | `{"detail": "Employee not found."}` |
+| 500 Internal Server Error | Unexpected server-side error | Generic server error |
+

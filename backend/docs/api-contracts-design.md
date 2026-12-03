@@ -41,6 +41,23 @@ It establishes common endpoint URLs, HTTP methods, request structures, response 
 
 ---
 
+### 1.4 Conflict Error Codes (HTTP 409)
+
+The following error codes identify business-rule conflicts that prevent an operation from being completed.
+
+| Error Code | Description | Applicable Operation |
+|---|---|---|
+| `TEAM_NAME_TAKEN` | A team with the same name already exists (case-insensitive, ignoring leading/trailing whitespace). | Creating or updating a team |
+| `ALREADY_TEAM_LEAD` | The proposed employee is already designated as the Team Lead of another team. | Assigning or changing a Team Lead |
+| `LEAD_NOT_ELIGIBLE` | The proposed Team Lead is inactive, has no active user account, or has the `HR_ADMIN` role. | Assigning or changing a Team Lead |
+| `TEAM_LEAD_REASSIGN_FIRST` | An employee who is currently a Team Lead must be reassigned before being moved to another team or deactivated. | Updating an employee's team assignment or deactivating an employee |
+| `TEAM_HAS_NO_ACTIVE_LEAD` | A team cannot be reopened because it does not have an active, eligible Team Lead. | Reopening a team |
+| `TEAM_HAS_ACTIVE_MEMBERS` | A team cannot be closed while active members other than its Team Lead remain assigned to it. | Closing a team |
+
+All the above conflicts return HTTP `409 Conflict`.
+
+The API response should include the corresponding error code and a descriptive message.
+
 ## 2. Team API Contracts
 
 **Responsible implementation:** Member 2
@@ -51,10 +68,18 @@ It establishes common endpoint URLs, HTTP methods, request structures, response 
 2. Team-name uniqueness is case-insensitive and ignores leading/trailing whitespace.
 3. `min_required_fte` must be greater than or equal to zero.
 4. New teams are created with `ACTIVE` status.
-5. A team can be deactivated instead of permanently deleted.
+5. Teams are deactivated (closed) instead of permanently deleted.
 6. A team can have at most one designated team lead.
-7. Team lead must be an employee assigned to that team.
-8. Team capacity is measured in FTE.
+7. A team lead must be an active employee assigned to that team.
+8. A team lead must have an active user account.
+9. An HR Admin cannot be designated as a team lead.
+10. An employee cannot be the lead of multiple teams.
+11. Team capacity is measured in FTE.
+12. When a Team Lead creates a new team, the creating employee is automatically assigned as the team's lead and becomes a member of that team.
+13. A Team Lead can create a team and edit their own team.
+14. An HR Admin can change team leads, close or reopen teams, and move employees between teams.
+15. A team can only be closed when its team lead is its last active member. Closing the team releases the team-lead assignment.
+16. A team can only be reopened if it has an active, eligible team lead.
 
 ### 2.2 Team Endpoints
 
@@ -64,10 +89,14 @@ It establishes common endpoint URLs, HTTP methods, request structures, response 
 | GET | `/api/teams` | Retrieve all teams |
 | GET | `/api/teams/{team_id}` | Retrieve a team by ID |
 | PUT | `/api/teams/{team_id}` | Update team details |
-| PATCH | `/api/teams/{team_id}/status` | Activate/deactivate a team |
-| PATCH | `/api/teams/{team_id}/lead` | Assign/change team lead |
+| PATCH | `/api/teams/{team_id}/status` | Close or reopen a team (HR Admin only) |
+| PATCH | `/api/teams/{team_id}/lead` | Assign or change team lead (HR Admin only) |
 | GET | `/api/teams/{team_id}/capacity` | Retrieve team capacity summary |
 
+**Permission summary:**
+
+- **Team Lead:** Create a team and edit their own team.
+- **HR Admin:** Change team leads, close/reopen teams, and move employees between teams.
 ### 2.3 Create a Team
 
 **Endpoint:** `POST /api/teams`
@@ -101,7 +130,7 @@ It establishes common endpoint URLs, HTTP methods, request structures, response 
   "name": "Development",
   "description": "Software development team",
   "min_required_fte": 5.0,
-  "team_lead_employee_id": null,
+  "team_lead_employee_id": 3,
   "status": "ACTIVE"
 }
 ```
@@ -115,14 +144,20 @@ It establishes common endpoint URLs, HTTP methods, request structures, response 
 5. `description` is optional.
 6. The system automatically generates the team ID.
 7. The team status defaults to `ACTIVE`.
-8. `team_lead_employee_id` defaults to `null`.
+8. When a Team Lead creates a team, the creating employee is automatically assigned as its Team Lead and becomes a member of that team.
 
 **Error Responses:**
 
-| Status | Condition | Example response |
+| HTTP Status | Error Code | Condition |
 |---|---|---|
-| 409 Conflict | Team name already exists | `{"detail": "A team with this name already exists."}` |
-| 422 Unprocessable Entity | Missing name or invalid FTE | FastAPI validation error |
+| 400 Bad Request | — | Invalid request data |
+| 401 Unauthorized | — | User is not authenticated |
+| 403 Forbidden | — | User does not have permission to create a team |
+| 409 Conflict | `TEAM_NAME_TAKEN` | A team with the same normalized name already exists |
+| 422 Unprocessable Entity | — | Field validation failed |
+| 500 Internal Server Error | — | Unexpected server error |
+
+
 
 
 
@@ -273,29 +308,38 @@ GET /api/teams/1
 }
 ```
 
+**Authorization:**
+
+- A Team Lead can update only the team they lead.
+- HR Admin permissions for editing team details must be confirmed before being specified.
+
 **Validation Rules:**
 
 1. The team must exist before updating.
-2. The team name cannot be blank.
-3. Team names must remain unique, ignoring case and leading/trailing whitespace.
-4. `min_required_fte` must be greater than or equal to zero.
-5. The existing team status and assigned team lead must remain unchanged.
-6. The system must automatically update the `updated_at` timestamp.
+2. The requesting Team Lead must be assigned to the requested team.
+3. The team name cannot be blank.
+4. Team names must remain unique, ignoring case and leading/trailing whitespace.
+5. `min_required_fte` must be greater than or equal to zero.
+6. The existing team status and assigned team lead must remain unchanged.
+7. The system must automatically update the `updated_at` timestamp.
 
 **Error Responses:**
 
-| Status | Condition | Example response |
+| Status | Error Code | Condition |
 |---|---|---|
-| 404 Not Found | Team does not exist | `{"detail": "Team not found."}` |
-| 409 Conflict | Another team already uses the requested name | `{"detail": "A team with this name already exists."}` |
-| 422 Unprocessable Entity | Invalid request data | FastAPI validation error |
-| 500 Internal Server Error | Unexpected server-side error | Generic server error |
+| 403 Forbidden | — | The requesting Team Lead does not lead the requested team |
+| 404 Not Found | — | Team does not exist |
+| 409 Conflict | `TEAM_NAME_TAKEN` | Another team already uses the requested normalized name |
+| 422 Unprocessable Entity | — | Invalid request data |
+| 500 Internal Server Error | — | Unexpected server-side error |
 
 ### 2.7 Activate or Deactivate a Team
 
 **Endpoint:** `PATCH /api/teams/{team_id}/status`
 
-**Purpose:** Changes the status of an existing team without permanently deleting it.
+**Purpose:** Closes or reopens an existing team without permanently deleting it.
+
+**Authorization:** HR Admin only.
 
 **Path Parameter:**
 
@@ -313,64 +357,25 @@ GET /api/teams/1
 
 Allowed values: `ACTIVE`, `INACTIVE`.
 
+- `INACTIVE`: Closes the team.
+- `ACTIVE`: Reopens the team.
+
 **Successful Response: `200 OK`**
+
+Example when closing a team:
 
 ```json
 {
   "id": 1,
   "name": "Development",
+  "team_lead_employee_id": null,
   "status": "INACTIVE"
 }
 ```
 
-**Validation Rules:**
+Example when reopening a team:
 
-1. The team must exist.
-2. Only `ACTIVE` and `INACTIVE` are accepted.
-3. Deactivation must not permanently delete the team or its associated records.
-4. An inactive team cannot be assigned new employees or receive new operational assignments.
-5. Reactivating a team changes its status back to `ACTIVE`.
-6. The system automatically updates the `updated_at` timestamp.
-
-**Error Responses:**
-
-| Status | Condition | Example response |
-|---|---|---|
-| 404 Not Found | Team does not exist | `{"detail": "Team not found."}` |
-| 422 Unprocessable Entity | Invalid status value | FastAPI validation error |
-| 500 Internal Server Error | Unexpected server-side error | Generic server error |
-
-### 2.8 Assign or Change Team Lead
-
-**Endpoint:** `PATCH /api/teams/{team_id}/lead`
-
-**Purpose:** Assigns a team lead to a team or changes/removes the existing team lead.
-
-**Path Parameter:**
-
-| Parameter | Type | Required | Description |
-|---|---|---|---|
-| team_id | integer | Yes | Unique ID of the team |
-
-**Request Body:**
-
-```json id="k4sh8f"
-{
-  "team_lead_employee_id": 3
-}
-```
-
-To remove the current team lead:
-
-```json id="f2d4mj"
-{
-  "team_lead_employee_id": null
-}
-```
-
-**Successful Response: `200 OK`**
-
-```json id="kz4p9a"
+```json
 {
   "id": 1,
   "name": "Development",
@@ -381,22 +386,85 @@ To remove the current team lead:
 
 **Validation Rules:**
 
-1. The team must exist and be active.
-2. The employee must exist and have `ACTIVE` status.
-3. The employee must belong to the same team.
-4. An employee cannot lead more than one team.
-5. A team can have only one designated team lead.
-6. The team lead can be removed by setting `team_lead_employee_id` to `null`.
-7. The system automatically updates the `updated_at` timestamp.
+1. The team must exist.
+2. Only `ACTIVE` and `INACTIVE` are accepted.
+3. Only an HR Admin can change the team status.
+4. A team can be closed only when its designated Team Lead is its last active member.
+5. A team cannot be closed while other active team members remain.
+6. When a team is closed, its Team Lead assignment is released.
+7. A team can only be reopened if it has an active and eligible Team Lead.
+8. Closing or reopening a team must not permanently delete the team or its associated records.
+9. The system automatically updates the `updated_at` timestamp.
 
 **Error Responses:**
 
-| Status | Condition | Example response |
+| Status | Error Code | Condition |
 |---|---|---|
-| 404 Not Found | Team or employee does not exist | `{"detail": "Team or employee not found."}` |
-| 409 Conflict | Employee already leads another team | `{"detail": "Employee is already assigned as another team's lead."}` |
-| 422 Unprocessable Entity | Employee is inactive or belongs to another team | Validation error |
-| 500 Internal Server Error | Unexpected server-side error | Generic server error |
+| 403 Forbidden | — | The requesting user is not an HR Admin |
+| 404 Not Found | `NOT_FOUND` | Team does not exist |
+| 409 Conflict | `TEAM_HAS_ACTIVE_MEMBERS` | The team has active members other than its Team Lead, so it cannot be closed |
+| 409 Conflict | `TEAM_HAS_NO_ACTIVE_LEAD` | The team cannot be reopened because it does not have an active, eligible Team Lead |
+| 422 Unprocessable Entity | `VALIDATION_ERROR` | Invalid status value |
+| 500 Internal Server Error | `INTERNAL_SERVER_ERROR` | Unexpected server-side error |
+
+### 2.8 Assign or Change Team Lead
+
+**Endpoint:** `PATCH /api/teams/{team_id}/lead`
+
+**Purpose:** Assigns a Team Lead to a team or changes the existing Team Lead.
+
+**Authorization:** HR Admin only.
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| team_id | integer | Yes | Unique ID of the team |
+
+**Request Body:**
+
+```json
+{
+  "teamLeadEmployeeId": 7
+}
+```
+
+The `teamLeadEmployeeId` field identifies the employee who should become the team's Team Lead.
+
+**Successful Response: `200 OK`**
+
+Example:
+
+```json
+{
+  "id": 1,
+  "name": "Development",
+  "team_lead_employee_id": 7,
+  "status": "ACTIVE"
+}
+```
+
+**Validation Rules:**
+
+1. The team must exist and be active.
+2. The proposed Team Lead employee must exist and have `ACTIVE` status.
+3. The proposed Team Lead must have an active user account.
+4. An employee with the `HR_ADMIN` role cannot be designated as a Team Lead.
+5. The proposed employee must belong to the same team.
+6. An employee cannot be the Team Lead of multiple teams.
+7. Only an HR Admin can assign or change a Team Lead.
+8. The system automatically updates the `updated_at` timestamp.
+
+**Error Responses:**
+
+| Status | Error Code | Condition |
+|---|---|---|
+| 403 Forbidden | — | The requesting user is not an HR Admin |
+| 404 Not Found | `NOT_FOUND` | Team or employee does not exist |
+| 409 Conflict | `LEAD_NOT_ELIGIBLE` | Proposed Team Lead is inactive, has no active user account, or has the HR Admin role |
+| 409 Conflict | `ALREADY_TEAM_LEAD` | Proposed employee is already the Team Lead of another team |
+| 422 Unprocessable Entity | `VALIDATION_ERROR` | Invalid request data |
+| 500 Internal Server Error | `INTERNAL_SERVER_ERROR` | Unexpected server-side error |
 
 ### 2.9 Retrieve Team Capacity Summary
 
@@ -480,12 +548,12 @@ This is the initial capacity summary. It does not yet account for approved absen
 
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/api/employees` | Create an employee |
-| GET | `/api/employees` | Retrieve all employees |
+| POST | `/api/employees` | Create a new employee |
+| GET | `/api/employees` | Retrieve employees |
 | GET | `/api/employees/{employee_id}` | Retrieve an employee by ID |
-| PUT | `/api/employees/{employee_id}` | Update employee details |
-| PATCH | `/api/employees/{employee_id}/status` | Activate/deactivate an employee |
-| GET | `/api/employees/{employee_id}/team` | Retrieve the employee's team assignment |
+| PATCH | `/api/employees/{employee_id}` | Update employee details |
+| PATCH | `/api/employees/{employee_id}/status` | Activate or deactivate an employee |
+| GET | `/api/employees/{employee_id}/team` | Retrieve an employee's team information |
 
 ### 3.3 Create an Employee
 
@@ -687,85 +755,57 @@ GET /api/employees/1
 2. Inactive employees can also be retrieved.
 3. The response includes `team_id`, which is `null` when the employee is not assigned to a team.
 
-### 3.6 Update an Employee
 
-**Endpoint:** `PUT /api/employees/{employee_id}`
+### 3.6 Update Employee Details
 
-**Purpose:** Updates the details of an existing employee.
+**Endpoint:** `PATCH /api/employees/{employee_id}`
+
+**Purpose:** Updates an existing employee's details.
+
+**Authorization:** As defined by the employee-management role permissions.
 
 **Path Parameter:**
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| employee_id | integer | Yes | Unique employee ID |
+| employee_id | integer | Yes | Unique ID of the employee |
 
 **Request Body:**
 
-```json
-{
-  "employee_ref": null,
-  "first_name": "Alex",
-  "last_name": "Miller",
-  "email": "alex.miller@example.com",
-  "team_id": 2,
-  "job_title": "Senior Software Engineer",
-  "employment_type": "PERMANENT",
-  "working_time_share": 0.8,
-  "start_date": "2026-11-01",
-  "end_date": null
-}
-```
+The request body contains the employee fields to be updated.
 
-**Field Details:** The request uses the same fields and validation rules as employee creation. All editable fields must be supplied. `team_id` may be `null` to remove the employee's team assignment.
-
-**Successful Response: `200 OK`**
-
-```json
-{
-  "id": 1,
-  "employee_ref": null,
-  "first_name": "Alex",
-  "last_name": "Miller",
-  "email": "alex.miller@example.com",
-  "team_id": 2,
-  "job_title": "Senior Software Engineer",
-  "employment_type": "PERMANENT",
-  "working_time_share": 0.8,
-  "start_date": "2026-11-01",
-  "end_date": null,
-  "status": "ACTIVE"
-}
-```
+**Note:** Whether the endpoint accepts partial fields or requires all editable fields is pending confirmation from the implementation team.
 
 **Validation Rules:**
 
 1. The employee must exist.
-2. All editable fields must satisfy the employee creation validation rules.
-3. If `team_id` is provided, the team must exist and be active.
-4. Setting `team_id` to `null` removes the employee's team assignment.
-5. The employee's existing status must remain unchanged.
-6. The system automatically updates the `updated_at` timestamp.
+2. Submitted field values must satisfy the employee validation rules.
+3. If the employee is currently a Team Lead, changing their team assignment requires the Team Lead to be reassigned first.
+4. An employee who is currently a Team Lead cannot be moved to another team until their Team Lead assignment has been reassigned.
+5. The system automatically updates the `updated_at` timestamp.
 
 **Error Responses:**
 
-| Status | Condition | Example response |
+| Status | Error Code | Condition |
 |---|---|---|
-| 404 Not Found | Employee or supplied team does not exist | `{"detail": "Employee or team not found."}` |
-| 409 Conflict | Email or employee reference is already used by another employee | `{"detail": "An employee with this email already exists."}` |
-| 422 Unprocessable Entity | Invalid request data | FastAPI validation error |
-| 500 Internal Server Error | Unexpected server-side error | Generic server error |
+| 403 Forbidden | — | The requesting user is not authorized to update the employee |
+| 404 Not Found | `NOT_FOUND` | Employee does not exist |
+| 409 Conflict | `TEAM_LEAD_REASSIGN_FIRST` | Employee is currently a Team Lead and must be reassigned before being moved to another team |
+| 422 Unprocessable Entity | `VALIDATION_ERROR` | Submitted employee data is invalid |
+| 500 Internal Server Error | `INTERNAL_SERVER_ERROR` | Unexpected server-side error |
+
 
 ### 3.7 Activate or Deactivate an Employee
 
 **Endpoint:** `PATCH /api/employees/{employee_id}/status`
 
-**Purpose:** Changes an employee's status without permanently deleting the employee.
+**Purpose:** Changes an employee's status without permanently deleting their record.
 
 **Path Parameter:**
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| employee_id | integer | Yes | Unique employee ID |
+| employee_id | integer | Yes | Unique ID of the employee |
 
 **Request Body:**
 
@@ -777,33 +817,28 @@ GET /api/employees/1
 
 Allowed values: `ACTIVE`, `INACTIVE`.
 
-**Successful Response: `200 OK`**
-
-```json
-{
-  "id": 1,
-  "first_name": "Alex",
-  "last_name": "Miller",
-  "status": "INACTIVE"
-}
-```
+- `ACTIVE`: Activates the employee.
+- `INACTIVE`: Deactivates the employee.
 
 **Validation Rules:**
 
 1. The employee must exist.
 2. Only `ACTIVE` and `INACTIVE` are accepted.
-3. Deactivation must not permanently delete the employee or associated records.
-4. Inactive employees must be excluded from current team capacity calculations.
-5. Reactivating an employee changes the status back to `ACTIVE`.
-6. The system automatically updates the `updated_at` timestamp.
+3. An employee who is currently a Team Lead cannot be deactivated until their Team Lead assignment has been reassigned.
+4. Deactivation must not permanently delete the employee or their associated records.
+5. The system automatically updates the `updated_at` timestamp.
 
 **Error Responses:**
 
-| Status | Condition | Example response |
+| Status | Error Code | Condition |
 |---|---|---|
-| 404 Not Found | Employee does not exist | `{"detail": "Employee not found."}` |
-| 422 Unprocessable Entity | Invalid status value | FastAPI validation error |
-| 500 Internal Server Error | Unexpected server-side error | Generic server error |
+| 403 Forbidden | — | The requesting user is not authorized to change employee status |
+| 404 Not Found | `NOT_FOUND` | Employee does not exist |
+| 409 Conflict | `TEAM_LEAD_REASSIGN_FIRST` | Employee is currently a Team Lead and must be reassigned before deactivation |
+| 422 Unprocessable Entity | `VALIDATION_ERROR` | Invalid status value |
+| 500 Internal Server Error | `INTERNAL_SERVER_ERROR` | Unexpected server-side error |
+
+
 
 ### 3.8 Retrieve an Employee's Team
 
