@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 
 from app.errors import register_error_handlers
-from app.routers import absences, auth, employees, teams   # Team, login (Member 4) and employee (Member 3) routers
+from app.routers import absences, accounts, auth, employees, teams   #  and employee (Member 3) routers
 
 app = FastAPI(
     title="Absence & Capacity API",
@@ -14,6 +14,7 @@ app.include_router(teams.router)
 app.include_router(auth.router)
 app.include_router(employees.router)       # Add the employee URLs (/api/v1/employees) to the app
 app.include_router(absences.router)  
+app.include_router(accounts.router)
 
 
 @app.get("/health", tags=["Health"])

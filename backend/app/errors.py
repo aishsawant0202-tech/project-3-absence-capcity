@@ -108,3 +108,8 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.openapi = _openapi_without_422(app)
+
+# Account codes (Member 4)
+USERNAME_TAKEN = "USERNAME_TAKEN"
+ACCOUNT_ALREADY_EXISTS = "ACCOUNT_ALREADY_EXISTS"
+EMPLOYEE_INACTIVE = "EMPLOYEE_INACTIVE"
