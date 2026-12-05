@@ -8,11 +8,24 @@ from app.schemas.absence import (
     AbsenceRequestCreate,
     AbsenceRequestRead,
     AbsenceRequestUpdate,
+    AbsenceTypeRead,
 )
 from app.services import absence_service
 
 
 router = APIRouter(prefix="/api/v1/absences", tags=["Absences"])
+
+
+@router.get(
+    "/types",
+    response_model=list[AbsenceTypeRead],
+    summary="List active absence types",
+)
+def list_active_absence_types(
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    return absence_service.list_active_absence_types(db)
 
 
 # ===================== US-01: submit absence request =====================

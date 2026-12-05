@@ -10,6 +10,40 @@ from app.models import (
 )
 from app.schemas.absence import AbsenceRequestCreate, AbsenceRequestUpdate
 
+
+def check_absence_overlap(
+    db: Session,
+    employee_id: int,
+    start_date,
+    end_date,
+    exclude_request_id: int | None = None,
+) -> None:
+    """Reject dates that overlap an existing pending or approved request."""
+
+    query = db.query(AbsenceRequest).filter(
+        AbsenceRequest.employee_id == employee_id,
+        AbsenceRequest.status.in_([
+            AbsenceRequestStatus.PENDING,
+            AbsenceRequestStatus.APPROVED,
+        ]),
+        AbsenceRequest.start_date <= end_date,
+        AbsenceRequest.end_date >= start_date,
+    )
+
+    # Exclude the current request when editing.
+    if exclude_request_id is not None:
+        query = query.filter(
+            AbsenceRequest.id != exclude_request_id
+        )
+
+    if query.first() is not None:
+        raise ApiError(
+            409,
+            VALIDATION_ERROR,
+            "This absence period overlaps with an existing pending or approved request.",
+        )
+
+
 def create_absence_request(
     db: Session,
     employee_id: int,
@@ -72,7 +106,15 @@ def create_absence_request(
                 "Substitute employee must belong to the same team.",
             )
 
-    # 5. Create the request with PENDING status.
+    # 5. Prevent overlapping pending or approved requests.
+    check_absence_overlap(
+        db=db,
+        employee_id=employee_id,
+        start_date=data.start_date,
+        end_date=data.end_date,
+    )
+
+    # 6. Create the request with PENDING status.
     absence_request = AbsenceRequest(
         employee_id=employee_id,
         absence_type_id=data.absence_type_id,
@@ -231,6 +273,15 @@ def update_absence_request(
             "End date must not be before start date.",
         )
 
+    # Prevent overlapping requests, excluding the current request.
+    check_absence_overlap(
+        db=db,
+        employee_id=employee_id,
+        start_date=final_start_date,
+        end_date=final_end_date,
+        exclude_request_id=absence_request_id,
+    )
+
     # Apply the supplied changes.
     for field, value in update_data.items():
         setattr(absence_request, field, value)
@@ -271,3 +322,11 @@ def cancel_absence_request(
     return absence_request
 
 
+def list_active_absence_types(db: Session) -> list[AbsenceType]:
+    """Return all active absence types."""
+
+    return db.query(AbsenceType).filter(
+        AbsenceType.is_active.is_(True)
+    ).order_by(
+        AbsenceType.name
+    ).all()

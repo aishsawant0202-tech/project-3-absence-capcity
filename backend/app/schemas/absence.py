@@ -90,3 +90,16 @@ class AbsenceRequestUpdate(CamelModel):
             if self.end_date < self.start_date:
                 raise ValueError("End date must not be before start date.")
         return self
+
+
+class AbsenceTypeRead(CamelModel):
+    """Active absence type returned by the API."""
+
+    model_config = CamelModel.model_config | {"from_attributes": True}
+
+    id: int
+    code: str
+    name: str
+    description: str | None
+    requires_substitute: bool
+    deducts_entitlement: bool

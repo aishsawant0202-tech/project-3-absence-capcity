@@ -30,6 +30,7 @@ import CreateTeamPage from "./pages/CreateTeamPage";
 import EditTeamPage from "./pages/EditTeamPage";
 import TeamDetailsPage from "./pages/TeamDetailsPage";
 import TeamsPage from "./pages/TeamsPage";
+import AbsencesPage from "./pages/AbsencesPage";
 
 function App() {
   const [user, setUser] = useState<CurrentUser | null>(null);
@@ -128,6 +129,8 @@ function App() {
           <NavLink to="/employees">Employees</NavLink>
         )}
 
+        <NavLink to="/absences">Absences</NavLink>
+
         <NavLink to="/my-profile">My profile</NavLink>
       </nav>
 
@@ -192,6 +195,13 @@ function App() {
             />
           }
         />
+
+
+        <Route
+            path="/absences"
+            element={<AbsencesPage />}
+        />
+
 
         <Route path="*" element={<PageNotFound />} />
       </Routes>
