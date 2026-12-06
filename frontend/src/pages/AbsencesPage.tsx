@@ -10,10 +10,18 @@ import {
   updateAbsence,
   cancelAbsence,
 } from "../api/absences";
+import { getEmployee, listEmployees, fullName } from "../api/employees";
+import type { Employee } from "../api/employees";
 
-export default function AbsencesPage() {
+interface AbsencesPageProps {
+  employeeId: number;
+}
+
+export default function AbsencesPage({ employeeId }: AbsencesPageProps) {
   const [requests, setRequests] = useState<AbsenceRequest[]>([]);
   const [absenceTypes, setAbsenceTypes] = useState<AbsenceType[]>([]);
+  const [currentEmployee, setCurrentEmployee] = useState<Employee | null>(null);
+  const [employees, setEmployees] = useState<Employee[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -23,6 +31,8 @@ export default function AbsencesPage() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [employeeComment, setEmployeeComment] = useState("");
+  const [selectedSubstituteEmployeeId, setSelectedSubstituteEmployeeId] =
+  useState("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
@@ -34,29 +44,47 @@ export default function AbsencesPage() {
   const [isUpdating, setIsUpdating] = useState(false);
   const [isCancelling, setIsCancelling] = useState<number | null>(null);
 
-  // Load absence requests and available absence types.
+  // Load absence requests, absence types, and employee information.
   const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  setLoading(true);
+  setError("");
 
-    try {
-      const [loadedRequests, loadedTypes] = await Promise.all([
-        listMyAbsences(),
-        listAbsenceTypes(),
-      ]);
+  try {
+    const [
+      loadedRequests,
+      loadedTypes,
+      loadedCurrentEmployee,
+      loadedEmployees,
+    ] = await Promise.all([
+      listMyAbsences(),
+      listAbsenceTypes(),
+      getEmployee(employeeId),
+      listEmployees({ status: "ACTIVE" }),
+    ]);
 
-      setRequests(loadedRequests);
-      setAbsenceTypes(loadedTypes);
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "Could not load your absence requests."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    setRequests(loadedRequests);
+    setAbsenceTypes(loadedTypes);
+    setCurrentEmployee(loadedCurrentEmployee);
+    setEmployees(loadedEmployees);
+  } catch (err) {
+    setError(
+      err instanceof ApiError
+        ? err.message
+        : "Could not load your absence requests."
+    );
+  } finally {
+    setLoading(false);
+  }
+}, [employeeId]);
+
+ const eligibleSubstitutes = employees.filter(
+  (employee) =>
+    employee.id !== employeeId &&
+    employee.teamId !== null &&
+    employee.teamId === currentEmployee?.teamId &&
+    employee.status === "ACTIVE"
+);
+
 
   // Reset the form.
   const resetForm = () => {
@@ -66,6 +94,7 @@ export default function AbsencesPage() {
     setEndDate("");
     setEmployeeComment("");
     setFormError("");
+    setSelectedSubstituteEmployeeId("");
   };
 
   // Create a new absence request.
@@ -91,10 +120,13 @@ export default function AbsencesPage() {
 
     try {
       await createAbsence({
-        absenceTypeId: Number(selectedAbsenceTypeId),
-        startDate,
-        endDate,
-        employeeComment: employeeComment.trim() || null,
+       absenceTypeId: Number(selectedAbsenceTypeId),
+      startDate,
+      endDate,
+      substituteEmployeeId: selectedSubstituteEmployeeId
+        ? Number(selectedSubstituteEmployeeId)
+        : null,
+      employeeComment: employeeComment.trim() || null,
       });
 
       setFormSuccess(
@@ -117,17 +149,22 @@ export default function AbsencesPage() {
   };
 
   // Open the form with an existing request's details.
-  const handleEditClick = (request: AbsenceRequest) => {
-    setEditingRequestId(request.id);
-    setSelectedAbsenceTypeId(String(request.absenceTypeId));
-    setStartDate(request.startDate);
-    setEndDate(request.endDate);
-    setEmployeeComment(request.employeeComment || "");
+const handleEditClick = (request: AbsenceRequest) => {
+  setEditingRequestId(request.id);
+  setSelectedAbsenceTypeId(String(request.absenceTypeId));
+  setStartDate(request.startDate);
+  setEndDate(request.endDate);
+  setEmployeeComment(request.employeeComment || "");
+  setSelectedSubstituteEmployeeId(
+    request.substituteEmployeeId
+      ? String(request.substituteEmployeeId)
+      : ""
+  );
 
-    setFormError("");
-    setFormSuccess("");
-    setShowCreateForm(true);
-  };
+  setFormError("");
+  setFormSuccess("");
+  setShowCreateForm(true);
+};
 
   // Update an existing pending request.
   const handleUpdateAbsence = async (
@@ -154,11 +191,14 @@ export default function AbsencesPage() {
 
     try {
       await updateAbsence(editingRequestId, {
-        absenceTypeId: Number(selectedAbsenceTypeId),
-        startDate,
-        endDate,
-        employeeComment: employeeComment.trim() || null,
-      });
+  absenceTypeId: Number(selectedAbsenceTypeId),
+  startDate,
+  endDate,
+  substituteEmployeeId: selectedSubstituteEmployeeId
+    ? Number(selectedSubstituteEmployeeId)
+    : null,
+  employeeComment: employeeComment.trim() || null,
+});
 
       setFormSuccess(
         "Your absence request was updated successfully."
@@ -302,9 +342,10 @@ export default function AbsencesPage() {
             <select
               id="absenceType"
               value={selectedAbsenceTypeId}
-              onChange={(event) =>
-                setSelectedAbsenceTypeId(event.target.value)
-              }
+             onChange={(event) => {
+                   setSelectedAbsenceTypeId(event.target.value);
+                   setSelectedSubstituteEmployeeId("");
+                  }}
               required
             >
               <option value="">
@@ -318,6 +359,41 @@ export default function AbsencesPage() {
               ))}
             </select>
           </div>
+
+          {absenceTypes.find(
+  (type) => type.id === Number(selectedAbsenceTypeId)
+)?.requiresSubstitute && (
+  <div className="field">
+    <label htmlFor="substituteEmployee">
+      Substitute employee
+    </label>
+
+    <select
+      id="substituteEmployee"
+      value={selectedSubstituteEmployeeId}
+      onChange={(event) =>
+        setSelectedSubstituteEmployeeId(event.target.value)
+      }
+      required
+    >
+      <option value="">
+        Select a substitute employee
+      </option>
+
+      {eligibleSubstitutes.map((employee) => (
+        <option key={employee.id} value={employee.id}>
+          {fullName(employee)}
+        </option>
+      ))}
+    </select>
+
+    {eligibleSubstitutes.length === 0 && (
+      <p className="hint">
+        No eligible substitute employees are available in your team.
+      </p>
+    )}
+  </div>
+)}
 
           <div className="form-row">
             <div className="field">

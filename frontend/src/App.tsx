@@ -198,8 +198,8 @@ function App() {
 
 
         <Route
-            path="/absences"
-            element={<AbsencesPage />}
+          path="/absences"
+           element={<AbsencesPage employeeId={user.employee_id} />}
         />
 
 

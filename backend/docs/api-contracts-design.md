@@ -896,3 +896,257 @@ GET /api/employees/1/team
 | 404 Not Found | Employee does not exist | `{"detail": "Employee not found."}` |
 | 500 Internal Server Error | Unexpected server-side error | Generic server error |
 
+
+## 4. Absence API Contracts
+
+**Responsible implementation:** Member 1
+
+### 4.1 Absence Business Rules
+
+1. An employee must be active to submit an absence request.
+2. Only active absence types can be selected.
+3. An absence request is created with the `PENDING` status.
+4. Absence types with `requiresSubstitute = true` require a substitute employee.
+5. A substitute employee must be active and belong to the same team as the requesting employee.
+6. An employee cannot select themselves as their substitute.
+7. The end date must not be before the start date.
+8. An employee cannot submit an absence request that overlaps an existing `PENDING` or `APPROVED` request.
+9. Only the employee who owns a request can retrieve, update or cancel it.
+10. Only `PENDING` requests can be updated or cancelled.
+11. Cancellation is a soft cancellation. The record remains in the database with the `CANCELLED` status.
+12. Absence requests are ordered by creation date, newest first.
+
+### 4.2 Absence Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/v1/absences/types` | Retrieve active absence types |
+| POST | `/api/v1/absences` | Submit an absence request |
+| GET | `/api/v1/absences` | Retrieve the authenticated employee's requests |
+| GET | `/api/v1/absences/{absence_request_id}` | Retrieve one of the employee's requests |
+| PATCH | `/api/v1/absences/{absence_request_id}` | Update a pending request |
+| DELETE | `/api/v1/absences/{absence_request_id}` | Cancel a pending request |
+
+All endpoints require authentication.
+
+### 4.3 Retrieve Active Absence Types
+
+**Endpoint:** `GET /api/v1/absences/types`
+
+**Successful Response: `200 OK`**
+
+Returns a list of active absence types.
+
+```json
+[
+  {
+    "id": 1,
+    "code": "VACATION",
+    "name": "Vacation",
+    "description": null,
+    "requiresSubstitute": true,
+    "deductsEntitlement": true
+  },
+  {
+    "id": 2,
+    "code": "SICK_LEAVE",
+    "name": "Sick Leave",
+    "description": null,
+    "requiresSubstitute": false,
+    "deductsEntitlement": false
+  }
+]
+```
+
+**Business Rules:**
+
+1. Only active absence types are returned.
+2. Results are ordered by absence type name.
+3. The endpoint requires an authenticated user.
+
+### 4.4 Submit an Absence Request
+
+**Endpoint:** `POST /api/v1/absences`
+
+**Request Body:**
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| absenceTypeId | integer | Yes | Selected absence type ID |
+| substituteEmployeeId | integer or null | No | Substitute employee ID |
+| startDate | date | Yes | First day of absence (`YYYY-MM-DD`) |
+| endDate | date | Yes | Last day of absence (`YYYY-MM-DD`) |
+| employeeComment | string or null | No | Optional comment, maximum 1000 characters |
+
+**Example Request:**
+
+```json
+{
+  "absenceTypeId": 1,
+  "substituteEmployeeId": 3,
+  "startDate": "2027-01-20",
+  "endDate": "2027-01-22",
+  "employeeComment": "Winter vacation"
+}
+```
+
+**Successful Response: `201 Created`**
+
+```json
+{
+  "id": 11,
+  "employeeId": 5,
+  "absenceTypeId": 1,
+  "substituteEmployeeId": 3,
+  "startDate": "2027-01-20",
+  "endDate": "2027-01-22",
+  "employeeComment": "Winter vacation",
+  "status": "PENDING",
+  "createdAt": "2026-12-06T10:00:00",
+  "updatedAt": "2026-12-06T10:00:00"
+}
+```
+
+**Business Rules:**
+
+1. The employee ID is obtained from the authenticated user's account and must not be supplied in the request body.
+2. The requesting employee must be active.
+3. The selected absence type must exist and be active.
+4. A substitute is mandatory when the absence type requires one.
+5. A substitute must be active, belong to the same team and must not be the requesting employee.
+6. The end date must not be before the start date.
+7. The requested period must not overlap another pending or approved request belonging to the employee.
+8. A successfully created request receives the `PENDING` status.
+
+### 4.5 Retrieve My Absence Requests
+
+**Endpoint:** `GET /api/v1/absences`
+
+**Successful Response: `200 OK`**
+
+Returns all absence requests belonging to the authenticated employee.
+
+The response is an array of absence request objects using the structure defined in Section 4.4.
+
+**Business Rules:**
+
+1. Only the authenticated employee's requests are returned.
+2. Requests are ordered by creation date in descending order.
+
+### 4.6 Retrieve One Absence Request
+
+**Endpoint:** `GET /api/v1/absences/{absence_request_id}`
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| absence_request_id | integer | Yes | Unique absence request ID |
+
+**Successful Response: `200 OK`**
+
+Returns the absence request object using the structure defined in Section 4.4.
+
+**Business Rules:**
+
+1. The request must belong to the authenticated employee.
+2. A request belonging to another employee is not accessible through this endpoint.
+
+### 4.7 Update a Pending Absence Request
+
+**Endpoint:** `PATCH /api/v1/absences/{absence_request_id}`
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| absence_request_id | integer | Yes | Unique absence request ID |
+
+**Request Body:**
+
+All fields are optional. Only supplied fields are updated.
+
+| Field | Type | Nullable | Description |
+|---|---|---|---|
+| absenceTypeId | integer | No | New absence type ID |
+| substituteEmployeeId | integer | Yes | New substitute employee ID |
+| startDate | date | No | Updated start date |
+| endDate | date | No | Updated end date |
+| employeeComment | string | Yes | Updated comment, maximum 1000 characters |
+
+**Example Request:**
+
+```json
+{
+  "startDate": "2027-01-21",
+  "endDate": "2027-01-23",
+  "substituteEmployeeId": 3
+}
+```
+
+**Successful Response: `200 OK`**
+
+Returns the updated absence request object using the structure defined in Section 4.4.
+
+**Business Rules:**
+
+1. The request must belong to the authenticated employee.
+2. Only requests with `PENDING` status can be updated.
+3. The selected absence type must exist and be active.
+4. Substitute requirements and eligibility rules must be satisfied.
+5. The final start date must not be after the final end date.
+6. The updated period must not overlap another pending or approved request belonging to the employee.
+7. The request being updated is excluded from the overlap check.
+8. Fields not supplied in the request body retain their existing values.
+9. `substituteEmployeeId` and `employeeComment` can explicitly be set to null.
+
+### 4.8 Cancel a Pending Absence Request
+
+**Endpoint:** `DELETE /api/v1/absences/{absence_request_id}`
+
+**Path Parameter:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| absence_request_id | integer | Yes | Unique absence request ID |
+
+**Successful Response: `200 OK`**
+
+Returns the updated absence request object with:
+
+```json
+{
+  "status": "CANCELLED"
+}
+```
+
+**Business Rules:**
+
+1. The request must belong to the authenticated employee.
+2. Only requests with `PENDING` status can be cancelled.
+3. Cancellation does not physically delete the database record.
+4. The request status is changed to `CANCELLED`.
+
+### 4.9 Absence API Error Responses
+
+All errors follow the common API error structure:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Descriptive error message.",
+    "details": {}
+  }
+}
+```
+
+| HTTP Status | Error Code | Condition |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Invalid absence type, substitute, date range or request status |
+| 401 | `UNAUTHENTICATED` | Missing or invalid authentication |
+| 404 | `NOT_FOUND` | Absence request not found or does not belong to the authenticated employee |
+| 409 | `VALIDATION_ERROR` | Requested period overlaps an existing pending or approved request |
+
+For request body validation errors, the `details` object may contain a `fields` array identifying invalid fields.
+
