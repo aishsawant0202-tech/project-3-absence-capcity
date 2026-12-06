@@ -1,5 +1,5 @@
 
-"""Business rules for baseline team capacity (Member 4 – Capacity Management)."""
+"""Business rules for team capacity and approved absences."""
 
 from datetime import date
 from decimal import Decimal
@@ -7,8 +7,14 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.errors import NOT_FOUND, ApiError
-from app.models import Employee, EmployeeStatus, Team
+from app.errors import ApiError, NOT_FOUND, VALIDATION_ERROR
+from app.models import (
+    AbsenceRequest,
+    AbsenceRequestStatus,
+    Employee,
+    EmployeeStatus,
+    Team,
+)
 
 
 def calculate_team_capacity(
@@ -16,16 +22,7 @@ def calculate_team_capacity(
     team_id: int,
     as_of: date | None = None,
 ) -> dict:
-    """Calculate the current baseline capacity of a team.
-
-    Eligible employees must:
-    - belong to the requested team;
-    - have ACTIVE status;
-    - have started on or before the calculation date;
-    - have no end date, or an end date on or after the calculation date.
-
-    Approved absences and other capacity deductions are not included here.
-    """
+    """Calculate the current baseline capacity of a team."""
     calculation_date = as_of or date.today()
 
     team = db.get(Team, team_id)
@@ -53,3 +50,41 @@ def calculate_team_capacity(
         "capacity_gap_fte": capacity_gap_fte,
         "active_employee_count": active_employee_count,
     }
+
+
+def get_team_approved_absences(
+    db: Session,
+    team_id: int,
+    period_start: date,
+    period_end: date,
+) -> list[AbsenceRequest]:
+    """Retrieve approved absence requests overlapping a team's date range."""
+
+    if period_end < period_start:
+        raise ApiError(
+            400,
+            VALIDATION_ERROR,
+            "Period end date must not be before period start date.",
+        )
+
+    team = db.get(Team, team_id)
+    if team is None:
+        raise ApiError(404, NOT_FOUND, "Team not found.")
+
+    stmt = (
+        select(AbsenceRequest)
+        .join(Employee, AbsenceRequest.employee_id == Employee.id)
+        .where(
+            Employee.team_id == team_id,
+            AbsenceRequest.status == AbsenceRequestStatus.APPROVED,
+            AbsenceRequest.start_date <= period_end,
+            AbsenceRequest.end_date >= period_start,
+        )
+        .order_by(
+            AbsenceRequest.start_date,
+            AbsenceRequest.end_date,
+            AbsenceRequest.id,
+        )
+    )
+
+    return list(db.scalars(stmt).all())
