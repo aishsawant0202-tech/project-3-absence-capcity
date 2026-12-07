@@ -4,6 +4,7 @@ from app.models import (
     AbsenceType,
 )
 from app.services.capacity_service import get_team_approved_absences
+from app.services.capacity_service import get_team_daily_capacity
 from datetime import date
 from decimal import Decimal
 
@@ -355,3 +356,151 @@ def test_invalid_date_range_raises_validation_error(
 
     assert exc_info.value.status_code == 400
     assert exc_info.value.code == "VALIDATION_ERROR"
+
+
+def test_daily_capacity_excludes_weekends(
+    db, capacity_team
+):
+    result = get_team_daily_capacity(
+        db,
+        capacity_team.id,
+        date(2026, 12, 7),  # Monday
+        date(2026, 12, 13),  # Sunday
+    )
+
+    assert len(result) == 5
+    assert all(item["date"].weekday() < 5 for item in result)
+
+
+def test_daily_capacity_deducts_approved_absence(
+    db, capacity_team, make_employee, absence_type
+):
+    employee = make_employee(team_id=capacity_team.id)
+    employee.working_time_share = Decimal("0.80")
+    db.commit()
+
+    create_absence(
+        db,
+        employee.id,
+        absence_type.id,
+        date(2026, 12, 8),
+        date(2026, 12, 9),
+    )
+
+    result = get_team_daily_capacity(
+        db,
+        capacity_team.id,
+        date(2026, 12, 7),
+        date(2026, 12, 11),
+    )
+
+    assert result[0]["available_fte"] == Decimal("0.80")
+    assert result[1]["available_fte"] == Decimal("0.00")
+    assert result[2]["available_fte"] == Decimal("0.00")
+    assert result[3]["available_fte"] == Decimal("0.80")
+    assert result[1]["absent_fte"] == Decimal("0.80")
+
+
+def test_daily_capacity_ignores_pending_absence(
+    db, capacity_team, make_employee, absence_type
+):
+    employee = make_employee(team_id=capacity_team.id)
+
+    create_absence(
+        db,
+        employee.id,
+        absence_type.id,
+        date(2026, 12, 8),
+        date(2026, 12, 8),
+        AbsenceRequestStatus.PENDING,
+    )
+
+    result = get_team_daily_capacity(
+        db,
+        capacity_team.id,
+        date(2026, 12, 8),
+        date(2026, 12, 8),
+    )
+
+    assert result[0]["available_fte"] == Decimal("1.00")
+    assert result[0]["absent_fte"] == Decimal("0.00")
+
+
+def test_overlapping_approved_absences_do_not_double_deduct(
+    db, capacity_team, make_employee, absence_type
+):
+    employee = make_employee(team_id=capacity_team.id)
+
+    create_absence(
+        db,
+        employee.id,
+        absence_type.id,
+        date(2026, 12, 8),
+        date(2026, 12, 9),
+    )
+
+    create_absence(
+        db,
+        employee.id,
+        absence_type.id,
+        date(2026, 12, 9),
+        date(2026, 12, 10),
+    )
+
+    result = get_team_daily_capacity(
+        db,
+        capacity_team.id,
+        date(2026, 12, 9),
+        date(2026, 12, 9),
+    )
+
+    assert result[0]["absent_fte"] == Decimal("1.00")
+    assert result[0]["available_fte"] == Decimal("0.00")
+    assert result[0]["absent_employee_count"] == 1
+
+
+def test_daily_capacity_accounts_for_employment_start_date(
+    db, capacity_team, make_employee
+):
+    employee = make_employee(team_id=capacity_team.id)
+    employee.start_date = date(2026, 12, 9)
+    db.commit()
+
+    result = get_team_daily_capacity(
+        db,
+        capacity_team.id,
+        date(2026, 12, 7),
+        date(2026, 12, 11),
+    )
+
+    assert result[0]["baseline_fte"] == Decimal("0.00")
+    assert result[1]["baseline_fte"] == Decimal("0.00")
+    assert result[2]["baseline_fte"] == Decimal("1.00")
+    assert result[3]["baseline_fte"] == Decimal("1.00")
+    assert result[4]["baseline_fte"] == Decimal("1.00")
+
+
+def test_daily_capacity_unknown_team_returns_404(db):
+    with pytest.raises(ApiError) as exc_info:
+        get_team_daily_capacity(
+            db,
+            999,
+            date(2026, 12, 7),
+            date(2026, 12, 11),
+        )
+
+    assert exc_info.value.status_code == 404
+
+
+def test_daily_capacity_invalid_period_returns_400(
+    db, capacity_team
+):
+    with pytest.raises(ApiError) as exc_info:
+        get_team_daily_capacity(
+            db,
+            capacity_team.id,
+            date(2026, 12, 11),
+            date(2026, 12, 7),
+        )
+
+    assert exc_info.value.status_code == 400
