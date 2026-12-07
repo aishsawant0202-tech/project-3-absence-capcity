@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import CurrentUser, get_current_user, require_lead_of_team, require_role
 from app.errors import ErrorResponse
+from app.schemas.capacity import TeamCapacityRead
+from app.services import capacity_service, team_service
 from app.models import SystemRole, Team
 from app.schemas.team import (
     TeamCreate,
@@ -175,3 +177,35 @@ def assign_team_lead(
 ):
     team = team_service.get_team(db, team_id)
     return team_service.assign_lead(db, team, data.team_lead_employee_id)
+
+
+@router.get(
+    "/{team_id}/capacity",
+    response_model=TeamCapacityRead,
+    summary="Get baseline team capacity (all logged-in users)",
+    description=(
+        "Returns the team's baseline capacity in FTE. "
+        "Only active employees whose employment dates include today are counted. "
+        "Approved absences are not deducted in this summary."
+    ),
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "VALIDATION_ERROR: team id is not a number",
+        },
+        401: {
+            "model": ErrorResponse,
+            "description": "UNAUTHENTICATED: not logged in",
+        },
+        404: {
+            "model": ErrorResponse,
+            "description": "NOT_FOUND: no team with this id",
+        },
+    },
+)
+def get_team_capacity(
+    team_id: int,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    return capacity_service.calculate_team_capacity(db, team_id)
