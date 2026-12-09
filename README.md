@@ -202,3 +202,39 @@ Phase 2 will add the agreed database model, SQLAlchemy models, Alembic migration
 
 - APIs: `/api/v1/employees` (Swagger, section Employees). Only `HR_ADMIN` can add, edit and deactivate.
 - Tests: in `backend` run `pip install -r requirements-dev.txt` once, then `pytest`.
+
+## Approval Management (Module 2, Member 3)
+
+**Who decides a pending absence request** (agreed 09.12.2026)
+
+| Requester | Decided by |
+|---|---|
+| Member of a team | the current lead of that team (after a lead change, the new lead gets the open requests) |
+| A Team Lead | `HR_ADMIN` |
+| No team, or the team has no active lead | `HR_ADMIN` |
+| Yourself | nobody – you cannot decide your own request |
+
+**API** (Swagger, section Approvals): `GET /api/v1/approvals/pending`, `GET /api/v1/approvals/{id}` (review with team
+capacity and substitute options), `PATCH /api/v1/approvals/{id}/approve` (optional `comment`, `substituteEmployeeId`),
+`PATCH /api/v1/approvals/{id}/reject` (`reason` required), `GET /api/v1/approvals/history`.
+A second decision or a cancelled request → 409 `INVALID_STATUS`.
+
+**Setup:** new table `absence_approvals` → in `backend` run `python -m alembic upgrade head` (Docker: rebuild the backend).
+
+**Tests:** `pytest tests/test_approvals.py` (backend), `npm test` (frontend, `ApprovalPages.test.tsx`).
+
+**In the app** (needs at least one absence type, e.g. created by HR Admin via `/api/v1/absence-types`)
+
+| # | Login | Action | Expected result |
+|---|---|---|---|
+| 1 | `EMPLOYEE` (member of a team) | Absences → submit a request | Status PENDING |
+| 2 | `TEAM_LEAD` of that team | **Approvals** | The request in "Pending (1)" |
+| 3 | `TEAM_LEAD` | **Review** | Details, team capacity per day ("below minimum" if approving drops the team under its minimum), substitute list |
+| 4 | `TEAM_LEAD` | **Reject** without a reason | "Please give a reason for the rejection." |
+| 5 | `TEAM_LEAD` | **Approve** (optionally pick another substitute) | Back on Approvals: "… was approved.", request in Decision history |
+| 6 | `EMPLOYEE` | Absences | Status APPROVED; it can no longer be edited or cancelled |
+| 7 | another `TEAM_LEAD` / `EMPLOYEE` | open `/approvals/{id}` | 403 message / no Approvals tab |
+| 8 | `TEAM_LEAD` | submit an own request; then log in as `HR_ADMIN` → Approvals | HR Admin sees and decides it |
+
+**Not yet included:** remaining entitlement on the review page (waits for Member 2's entitlement service);
+notifications are only logged on the server until the team agrees a channel (open point 6).
