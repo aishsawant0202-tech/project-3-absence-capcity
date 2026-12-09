@@ -1,6 +1,6 @@
-
 from datetime import datetime
-from sqlalchemy import Boolean, DateTime, Integer, String, Text, func
+
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -41,6 +41,14 @@ class AbsenceType(Base):
         Boolean,
         nullable=False,
         default=True,
+    )
+
+    # NEW (US-E01): does this absence type reduce team capacity?
+    affects_capacity: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
     )
 
     is_active: Mapped[bool] = mapped_column(
