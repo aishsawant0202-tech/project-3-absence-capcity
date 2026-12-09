@@ -6,7 +6,9 @@ from sqlalchemy.orm import Session
 from app.errors import (
     ACCOUNT_ALREADY_EXISTS,
     EMPLOYEE_INACTIVE,
+    LEAD_NOT_ELIGIBLE,
     NOT_FOUND,
+    TEAM_LEAD_REASSIGN_FIRST,
     USERNAME_TAKEN,
     VALIDATION_ERROR,
     ApiError,
@@ -19,6 +21,7 @@ from app.models import (
     UserAccount,
 )
 from app.security import hash_password
+from app.services import team_service
 
 
 def _username_taken(db: Session, username: str) -> bool:
@@ -64,12 +67,8 @@ def create_account(db: Session, data) -> UserAccount:
             "This username is already in use.",
         )
 
-    if data.system_role == SystemRole.TEAM_LEAD:
-        raise ApiError(
-            400,
-            VALIDATION_ERROR,
-            "Assign the TEAM_LEAD role through the team lead assignment endpoint.",
-        )
+    # TEAM_LEAD is allowed here: the employee leads no team yet (no account -> no lead),
+    # so they can log in and create their own team (POST /api/v1/teams).
 
     account = UserAccount(
         employee_id=employee.id,
@@ -124,25 +123,35 @@ def update_account(
 
     new_role = changes.get("system_role")
 
-    if new_role == SystemRole.TEAM_LEAD:
+    employee = db.get(Employee, account.employee_id)
+
+    # Promote to TEAM_LEAD: HR Admin makes someone a lead *before* they have a team, so they
+    # can create it (only a TEAM_LEAD creates teams). Leads of existing teams are still set
+    # with PATCH /api/v1/teams/{id}/lead.
+    if (
+        new_role == SystemRole.TEAM_LEAD
+        and account.system_role != SystemRole.TEAM_LEAD
+        and (employee is None or employee.status != EmployeeStatus.ACTIVE)
+    ):
         raise ApiError(
-            400,
-            VALIDATION_ERROR,
-            "Assign the TEAM_LEAD role through the team lead assignment endpoint.",
+            409,
+            LEAD_NOT_ELIGIBLE,
+            "Only an active employee can be team lead.",
         )
 
+    # Demote a TEAM_LEAD: only when they lead no team, so no active team is left without a lead.
     if (
         account.system_role == SystemRole.TEAM_LEAD
         and new_role is not None
         and new_role != SystemRole.TEAM_LEAD
     ):
-        raise ApiError(
-            409,
-            VALIDATION_ERROR,
-            "Assign another team lead before changing this account's role.",
-        )
-
-    employee = db.get(Employee, account.employee_id)
+        team = team_service.team_led_by(db, account.employee_id)
+        if team is not None:
+            raise ApiError(
+                409,
+                TEAM_LEAD_REASSIGN_FIRST,
+                f'This employee leads team "{team.name}". Assign a new team lead first.',
+            )
 
     if (
         changes.get("status") == AccountStatus.ACTIVE

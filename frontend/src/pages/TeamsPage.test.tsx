@@ -18,7 +18,7 @@ const TEAMS = [
 function renderPage(props: Partial<Parameters<typeof TeamsPage>[0]> = {}) {
   const onOpen = vi.fn();
   const onCreate = vi.fn();
-  render(<TeamsPage created={null} canCreate={false} onCreate={onCreate} onOpen={onOpen} {...props} />);
+  render(<TeamsPage created={null} canCreate={false} employeeId={99} onCreate={onCreate} onOpen={onOpen} {...props} />);
   return { onOpen, onCreate };
 }
 
@@ -91,6 +91,15 @@ describe("TeamsPage", () => {
     await screen.findByText("Development");
 
     expect(screen.queryByRole("button", { name: "+ Create team" })).not.toBeInTheDocument();
+  });
+
+  it("hides Create team for a lead who already leads a team", async () => {
+    listTeams.mockResolvedValue(TEAMS); // Development is led by employee 10
+    renderPage({ canCreate: true, employeeId: 10 });
+    await screen.findByText("Development");
+
+    expect(screen.queryByRole("button", { name: "+ Create team" })).not.toBeInTheDocument();
+    expect(screen.getByText("You lead team “Development”. A team lead can lead only one team.")).toBeInTheDocument();
   });
 
   it("opens a team once from the row or the View button", async () => {

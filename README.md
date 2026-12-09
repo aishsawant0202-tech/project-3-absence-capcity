@@ -104,7 +104,9 @@ the target is `http://backend:8000`, set with `API_PROXY_TARGET`.
 
 | Action | Who |
 |---|---|
-| Create a team | `TEAM_LEAD` (becomes lead and member; one team per lead) |
+| Create a team | `TEAM_LEAD` (becomes lead and member; one team per lead – the button is hidden once you lead a team) |
+| Make someone a Team Lead so they can create a team | `HR_ADMIN`: `PATCH /api/v1/accounts/{id}` with `{"systemRole": "TEAM_LEAD"}` (active employee only; Swagger `/docs`, no screen yet) |
+| Take the `TEAM_LEAD` role away | `HR_ADMIN`, only if the person leads no team (else assign a new lead first) |
 | See the team list and team details | everyone |
 | See a team's members | members of that team, `HR_ADMIN` (other members see names only) |
 | Edit (name, description, min FTE) | the lead of that team only |
@@ -128,7 +130,7 @@ RETURNING id, first_name;
 | # | Login Account | Action | Expected Result |
 |---|---|---|---|
 | 1 | `TEAM_LEAD` / Ada | Create team `Development`, FTE `5` | Success message, team in the list |
-| 2 | `TEAM_LEAD` / Ada | Create another team | "You already lead a team." |
+| 2 | `TEAM_LEAD` / Ada | Open Teams again | No **+ Create team** button, hint "You lead team “Development”…" (API: 409 "You already lead a team.") |
 | 3 | `TEAM_LEAD` / Cara | Create ` development ` | "A team with this name already exists." |
 | 4 | – | pgAdmin: `UPDATE employees SET team_id = (SELECT id FROM teams WHERE name = 'Development') WHERE email = 'ben@example.com';` | Ben is a member |
 | 5 | anyone | Search `DEV`, then `xyz` | Development only, then "No team matches" |
@@ -140,6 +142,8 @@ RETURNING id, first_name;
 | 10b | `HR_ADMIN` | Move Ben to another team (or `UPDATE employees SET team_id = NULL WHERE email = 'ben@example.com';`), then **Deactivate** | Badge INACTIVE, Team lead "No team lead", Ada's role is now `EMPLOYEE` |
 | 10c | `HR_ADMIN` | **Activate** | "This team has no active team lead. Assign a team lead first." → **Change team lead**, then **Activate** → ACTIVE |
 | 11 | anyone | Open `/teams/999` | "Team not found" |
+| 12 | `HR_ADMIN` | After 10b Ada is `EMPLOYEE`: `PATCH /api/v1/accounts/{Ada's account id}` `{"systemRole": "TEAM_LEAD"}` | 200; Ada logs in again and sees **+ Create team** |
+| 13 | `HR_ADMIN` | Same call with `{"systemRole": "EMPLOYEE"}` for a lead who still leads a team | 409 "This employee leads team … Assign a new team lead first." |
 
 **Start again:** `UPDATE employees SET team_id = NULL; DELETE FROM teams;`
 
