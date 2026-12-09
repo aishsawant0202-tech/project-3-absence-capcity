@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 
 from app.errors import register_error_handlers
-from app.routers import absences, accounts, auth, employees, teams   #  and employee (Member 3) routers
+from app.routers import absence_types, absences, accounts, auth, employees, teams   # absence_types = Member 2 (US-E01)
 
 app = FastAPI(
     title="Absence & Capacity API",
@@ -13,8 +13,9 @@ register_error_handlers(app)  # every error -> {"error": {"code", "message", "de
 app.include_router(teams.router)
 app.include_router(auth.router)
 app.include_router(employees.router)       # Add the employee URLs (/api/v1/employees) to the app
-app.include_router(absences.router)  
+app.include_router(absences.router)
 app.include_router(accounts.router)
+app.include_router(absence_types.router)   # Absence type management for HR Admin (Member 2)
 
 
 @app.get("/health", tags=["Health"])
