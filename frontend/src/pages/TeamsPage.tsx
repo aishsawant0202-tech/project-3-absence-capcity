@@ -6,11 +6,12 @@ import { Team, listTeams } from "../api/teams";
 interface Props {
   created: Team | null; // team just created (TM-01): show the success message
   canCreate: boolean; // only TEAM_LEAD sees "Create team"; the backend checks it again
+  employeeId: number; // logged-in user: a lead who already leads a team cannot create another one
   onCreate: () => void;
   onOpen: (team: Team) => void;
 }
 
-export default function TeamsPage({ created, canCreate, onCreate, onOpen }: Props) {
+export default function TeamsPage({ created, canCreate, employeeId, onCreate, onOpen }: Props) {
   const [teams, setTeams] = useState<Team[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -39,12 +40,21 @@ export default function TeamsPage({ created, canCreate, onCreate, onOpen }: Prop
     return q ? teams.filter((t) => t.name.toLowerCase().includes(q)) : teams;
   }, [teams, search]);
 
+  // One person leads at most one team (backend: 409 ALREADY_TEAM_LEAD), so hide the button
+  // instead of letting them fill in the form first. Hidden while loading, until we know.
+  const ledTeam = teams.find((t) => t.teamLeadEmployeeId === employeeId);
+  const showCreate = canCreate && !loading && !error && !ledTeam;
+
   return (
     <section>
       <div className="page-head">
         <h2>Teams</h2>
-        {canCreate && <button className="primary" onClick={onCreate}>+ Create team</button>}
+        {showCreate && <button className="primary" onClick={onCreate}>+ Create team</button>}
       </div>
+
+      {canCreate && ledTeam && !created && (
+        <p className="hint">You lead team “{ledTeam.name}”. A team lead can lead only one team.</p>
+      )}
 
       {created && (
         <p className="success" role="status">Team “{created.name}” was created. You are its team lead.</p>
@@ -57,7 +67,7 @@ export default function TeamsPage({ created, canCreate, onCreate, onOpen }: Prop
           {error} <button onClick={load}>Retry</button>
         </div>
       ) : teams.length === 0 ? (
-        <p className="empty">No teams yet.{canCreate && " Create the first one with “+ Create team”."}</p>
+        <p className="empty">No teams yet.{showCreate && " Create the first one with “+ Create team”."}</p>
       ) : (
         <>
           <input

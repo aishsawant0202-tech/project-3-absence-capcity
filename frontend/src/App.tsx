@@ -144,7 +144,7 @@ function App() {
 
         <Route
           path="/teams"
-          element={<TeamsRoute canCreate={canCreate} />}
+          element={<TeamsRoute canCreate={canCreate} employeeId={user.employee_id} />}
         />
         <Route
           path="/teams/new"
@@ -209,7 +209,7 @@ function App() {
   );
 }
 
-function TeamsRoute({ canCreate }: { canCreate: boolean }) {
+function TeamsRoute({ canCreate, employeeId }: { canCreate: boolean; employeeId: number }) {
   const navigate = useNavigate();
   const created =
     (useLocation().state as { created?: Team } | null)?.created ?? null;
@@ -218,6 +218,7 @@ function TeamsRoute({ canCreate }: { canCreate: boolean }) {
     <TeamsPage
       created={created}
       canCreate={canCreate}
+      employeeId={employeeId}
       onCreate={() => navigate("/teams/new")}
       onOpen={(team) => navigate(`/teams/${team.id}`)}
     />
