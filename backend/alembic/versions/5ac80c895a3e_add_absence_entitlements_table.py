@@ -1,7 +1,7 @@
 """add absence entitlements table
 
 Revision ID: 5ac80c895a3e
-Revises: 66e4e0ae1321
+Revises: a7c3d91e5b20
 Create Date: 2026-12-11 20:27:25.014846
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '5ac80c895a3e'
-down_revision: Union[str, Sequence[str], None] = '66e4e0ae1321'
+down_revision: Union[str, Sequence[str], None] = 'a7c3d91e5b20'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
