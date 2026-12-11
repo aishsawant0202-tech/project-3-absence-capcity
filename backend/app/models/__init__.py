@@ -24,3 +24,5 @@ __all__ = [
     "AbsenceApproval",
     "ApprovalDecision",
 ]
+from app.models.absence_entitlement import AbsenceEntitlement
+__all__.append("AbsenceEntitlement")
