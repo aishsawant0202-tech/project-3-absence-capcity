@@ -32,3 +32,5 @@ def root() -> dict[str, str]:
         "message": "Absence & Capacity API is running.",
         "docs": "/docs",
     }
+from app.routers import entitlements
+app.include_router(entitlements.router)
