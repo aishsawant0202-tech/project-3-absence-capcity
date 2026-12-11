@@ -6,7 +6,7 @@ from app.models.absence_request import (
     AbsenceRequest,
     AbsenceRequestStatus,
 )
-from app.models.absence_entitlement import AbsenceEntitlement
+from app.models.absence_approval import AbsenceApproval, ApprovalDecision
 
 
 __all__ = [
@@ -21,5 +21,8 @@ __all__ = [
     "AbsenceType",
     "AbsenceRequest",
     "AbsenceRequestStatus",
-    "AbsenceEntitlement",
+    "AbsenceApproval",
+    "ApprovalDecision",
 ]
+from app.models.absence_entitlement import AbsenceEntitlement
+__all__.append("AbsenceEntitlement")

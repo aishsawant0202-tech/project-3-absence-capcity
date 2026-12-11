@@ -31,6 +31,8 @@ import EditTeamPage from "./pages/EditTeamPage";
 import TeamDetailsPage from "./pages/TeamDetailsPage";
 import TeamsPage from "./pages/TeamsPage";
 import AbsencesPage from "./pages/AbsencesPage";
+import ApprovalsPage from "./pages/ApprovalsPage";
+import ApprovalDetailPage from "./pages/ApprovalDetailPage";
 
 function App() {
   const [user, setUser] = useState<CurrentUser | null>(null);
@@ -108,6 +110,8 @@ function App() {
   const canCreate = user.role === "TEAM_LEAD";
   const canViewEmployeeDirectory =
     user.role === "HR_ADMIN" || user.role === "TEAM_LEAD";
+  // Approval Management (Member 3): Team Leads decide their team's requests, HR Admin the leads' requests
+  const canApprove = user.role === "HR_ADMIN" || user.role === "TEAM_LEAD";
 
   return (
     <main className="container">
@@ -131,6 +135,8 @@ function App() {
 
         <NavLink to="/absences">Absences</NavLink>
 
+        {canApprove && <NavLink to="/approvals">Approvals</NavLink>}
+
         <NavLink to="/my-profile">My profile</NavLink>
       </nav>
 
@@ -144,7 +150,7 @@ function App() {
 
         <Route
           path="/teams"
-          element={<TeamsRoute canCreate={canCreate} />}
+          element={<TeamsRoute canCreate={canCreate} employeeId={user.employee_id} />}
         />
         <Route
           path="/teams/new"
@@ -203,13 +209,36 @@ function App() {
         />
 
 
+        {canApprove && (
+          <>
+            <Route
+              path="/approvals"
+              element={<ApprovalsRoute key={`${user.role}-${user.employee_id}`} isHr={user.role === "HR_ADMIN"} />}
+            />
+            <Route path="/approvals/:requestId" element={<ApprovalDetailRoute />} />
+          </>
+        )}
+
         <Route path="*" element={<PageNotFound />} />
       </Routes>
     </main>
   );
 }
 
-function TeamsRoute({ canCreate }: { canCreate: boolean }) {
+function ApprovalsRoute({ isHr }: { isHr: boolean }) {
+  const navigate = useNavigate();
+  const message = (useLocation().state as { message?: string } | null)?.message;
+
+  return <ApprovalsPage isHr={isHr} message={message} onOpen={(id) => navigate(`/approvals/${id}`)} />;
+}
+
+function ApprovalDetailRoute() {
+  const navigate = useNavigate();
+
+  return <ApprovalDetailPage onDecided={(message) => navigate("/approvals", { state: { message } })} />;
+}
+
+function TeamsRoute({ canCreate, employeeId }: { canCreate: boolean; employeeId: number }) {
   const navigate = useNavigate();
   const created =
     (useLocation().state as { created?: Team } | null)?.created ?? null;
@@ -218,6 +247,7 @@ function TeamsRoute({ canCreate }: { canCreate: boolean }) {
     <TeamsPage
       created={created}
       canCreate={canCreate}
+      employeeId={employeeId}
       onCreate={() => navigate("/teams/new")}
       onOpen={(team) => navigate(`/teams/${team.id}`)}
     />

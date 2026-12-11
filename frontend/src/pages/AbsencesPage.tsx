@@ -12,6 +12,8 @@ import {
 } from "../api/absences";
 import { getEmployee, listEmployees, fullName } from "../api/employees";
 import type { Employee } from "../api/employees";
+import { listApprovalHistory } from "../api/approvals";
+import type { ApprovalHistoryItem } from "../api/approvals";
 
 interface AbsencesPageProps {
   employeeId: number;
@@ -22,6 +24,8 @@ export default function AbsencesPage({ employeeId }: AbsencesPageProps) {
   const [absenceTypes, setAbsenceTypes] = useState<AbsenceType[]>([]);
   const [currentEmployee, setCurrentEmployee] = useState<Employee | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
+  // Approval decisions on my requests (Member 3), by request id: shows who decided and the rejection reason
+  const [decisions, setDecisions] = useState<Record<number, ApprovalHistoryItem>>({});
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -66,6 +70,16 @@ export default function AbsencesPage({ employeeId }: AbsencesPageProps) {
     setAbsenceTypes(loadedTypes);
     setCurrentEmployee(loadedCurrentEmployee);
     setEmployees(loadedEmployees);
+
+    // Separate from the rest: if the history cannot be loaded, the requests are still shown
+    const history = await listApprovalHistory().catch(() => [] as ApprovalHistoryItem[]);
+    setDecisions(
+      Object.fromEntries(
+        history
+          .filter((item) => item.employeeId === employeeId) // leads / HR also get other people's decisions
+          .map((item) => [item.absenceRequestId, item])
+      )
+    );
   } catch (err) {
     setError(
       err instanceof ApiError
@@ -432,7 +446,7 @@ const handleEditClick = (request: AbsenceRequest) => {
 
           <div className="field">
             <label htmlFor="employeeComment">
-              Comment (optional)
+              Comment for your approver (optional)
             </label>
 
             <textarea
@@ -509,7 +523,7 @@ const handleEditClick = (request: AbsenceRequest) => {
                 <th>Start date</th>
                 <th>End date</th>
                 <th>Status</th>
-                <th>Comment</th>
+                <th>My comment</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -537,6 +551,15 @@ const handleEditClick = (request: AbsenceRequest) => {
                       >
                         {request.status}
                       </span>
+                      {decisions[request.id] && (
+                        <p className="hint">
+                          by {decisions[request.id].approverName}
+                          {decisions[request.id].rejectionReason &&
+                            ` – Reason: ${decisions[request.id].rejectionReason}`}
+                          {decisions[request.id].approverComment &&
+                            ` – “${decisions[request.id].approverComment}”`}
+                        </p>
+                      )}
                     </td>
 
                     <td>
