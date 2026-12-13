@@ -26,3 +26,5 @@ __all__ = [
 ]
 from app.models.absence_entitlement import AbsenceEntitlement
 __all__.append("AbsenceEntitlement")
+from app.models.blackout_period import BlackoutPeriod
+__all__.append("BlackoutPeriod")
