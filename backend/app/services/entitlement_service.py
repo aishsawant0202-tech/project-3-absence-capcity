@@ -1,15 +1,19 @@
-"""Business logic for leave entitlements (Member 2, US-E02)."""
+"""Business logic for leave entitlements (Member 2, US-E02 and US-E03)."""
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.dependencies import CurrentUser
 from app.errors import ApiError, NOT_FOUND, VALIDATION_ERROR
-from app.models import AbsenceEntitlement, AbsenceType, Employee, EmployeeStatus
+from app.models import AbsenceEntitlement, AbsenceType, Employee, EmployeeStatus, SystemRole
 from app.schemas.entitlement import EntitlementCreate
 
 ENTITLEMENT_EXISTS = "ENTITLEMENT_EXISTS"
+FORBIDDEN = "FORBIDDEN"
 
+
+# ===================== US-E02: allocate =====================
 
 def _ensure_not_duplicate(db: Session, data: EntitlementCreate) -> None:
     """Stop with 409 if this employee already has this type for this period."""
@@ -66,3 +70,45 @@ def create_entitlement(db: Session, data: EntitlementCreate) -> AbsenceEntitleme
         ) from None
     db.refresh(entitlement)
     return entitlement
+
+
+# ===================== US-E03: view balance =====================
+
+def list_entitlements(
+    db: Session,
+    employee_id: int | None = None,
+    absence_type_id: int | None = None,
+    leave_period: int | None = None,
+) -> list[AbsenceEntitlement]:
+    """Return entitlements, newest period first. Filters are optional."""
+    query = select(AbsenceEntitlement).order_by(
+        AbsenceEntitlement.leave_period.desc(),
+        AbsenceEntitlement.employee_id,
+        AbsenceEntitlement.absence_type_id,
+    )
+    if employee_id is not None:
+        query = query.where(AbsenceEntitlement.employee_id == employee_id)
+    if absence_type_id is not None:
+        query = query.where(AbsenceEntitlement.absence_type_id == absence_type_id)
+    if leave_period is not None:
+        query = query.where(AbsenceEntitlement.leave_period == leave_period)
+    return list(db.scalars(query).all())
+
+
+def get_employee_entitlements(
+    db: Session,
+    user: CurrentUser,
+    employee_id: int,
+    leave_period: int | None = None,
+) -> list[AbsenceEntitlement]:
+    """HR Admin may see anyone. Everyone else may see only their own balance."""
+
+    # 1. Only HR Admin or the employee themself.
+    if user.role != SystemRole.HR_ADMIN and user.employee_id != employee_id:
+        raise ApiError(403, FORBIDDEN, "You can only view your own entitlements.")
+
+    # 2. The employee must exist.
+    if db.get(Employee, employee_id) is None:
+        raise ApiError(404, NOT_FOUND, "Employee not found.")
+
+    return list_entitlements(db, employee_id=employee_id, leave_period=leave_period)
