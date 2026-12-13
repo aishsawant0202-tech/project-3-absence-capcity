@@ -37,3 +37,5 @@ from app.routers import entitlements
 app.include_router(entitlements.router)
 from app.routers import blackout_periods
 app.include_router(blackout_periods.router)
+from app.routers import absence_validation
+app.include_router(absence_validation.router)
