@@ -1,4 +1,4 @@
-"""Entitlement correction and history API (Member 2, US-E06)."""
+"""Entitlement correction, update and history API (Member 2, US-E06 and US-E04)."""
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
@@ -6,9 +6,11 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import CurrentUser, get_current_user, require_role
 from app.models import SystemRole
+from app.schemas.entitlement import EntitlementRead
 from app.schemas.entitlement_history import (
     EntitlementAdjustmentCreate,
     EntitlementHistoryRead,
+    EntitlementUpdate,
 )
 from app.services import entitlement_history_service
 
@@ -44,3 +46,22 @@ def list_history(
     user: CurrentUser = Depends(get_current_user),
 ):
     return entitlement_history_service.list_history(db, user, entitlement_id)
+
+
+# ===================== US-E04: update =====================
+
+@router.put(
+    "/{entitlement_id}",
+    response_model=EntitlementRead,
+    summary="Set a new total allocation (HR Admin only)",
+    description="Use this when the contract changes, for example part-time. "
+                "Send the new total, not the difference. The change is saved in the history as UPDATE.",
+    tags=["Entitlements"],
+)
+def update_entitlement(
+    entitlement_id: int,
+    data: EntitlementUpdate,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_role(SystemRole.HR_ADMIN)),
+):
+    return entitlement_history_service.update_entitlement(db, user, entitlement_id, data)

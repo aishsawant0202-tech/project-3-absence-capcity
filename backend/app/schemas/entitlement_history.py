@@ -1,4 +1,4 @@
-"""Schemas for entitlement corrections and history (Member 2, US-E06)."""
+"""Schemas for entitlement corrections, updates and history (Member 2, US-E06 and US-E04)."""
 
 from datetime import datetime
 from decimal import Decimal
@@ -45,3 +45,20 @@ class EntitlementHistoryRead(CamelModel):
     reason: str
     changed_by_employee_id: int
     created_at: datetime
+
+
+# ===================== US-E04: update =====================
+
+class EntitlementUpdate(CamelModel):
+    """Data HR Admin sends to set a new total allocation (e.g. new contract)."""
+
+    allocated_amount: Decimal = Field(ge=0, le=365, decimal_places=1)
+    reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def clean_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
