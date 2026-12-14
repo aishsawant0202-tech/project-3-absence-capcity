@@ -28,3 +28,5 @@ from app.models.absence_entitlement import AbsenceEntitlement
 __all__.append("AbsenceEntitlement")
 from app.models.blackout_period import BlackoutPeriod
 __all__.append("BlackoutPeriod")
+from app.models.coverage_plan import CoveragePlan, CoveragePlanStatus
+__all__.extend(["CoveragePlan", "CoveragePlanStatus"])
