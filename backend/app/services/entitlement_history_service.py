@@ -1,4 +1,4 @@
-"""Business logic for entitlement corrections and audit history (Member 2, US-E06).
+"""Business logic for entitlement corrections, updates and audit history (Member 2, US-E06 and US-E04).
 
 record_change() is also used by US-E04 (update) and US-E05 (carry-over),
 so every change to an entitlement ends up in the same history.
@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 from app.dependencies import CurrentUser
 from app.errors import ApiError, NOT_FOUND, VALIDATION_ERROR
 from app.models import AbsenceEntitlement, EntitlementHistory, SystemRole
-from app.models.entitlement_history import CHANGE_CORRECTION
-from app.schemas.entitlement_history import EntitlementAdjustmentCreate
+from app.models.entitlement_history import CHANGE_CORRECTION, CHANGE_UPDATE
+from app.schemas.entitlement_history import EntitlementAdjustmentCreate, EntitlementUpdate
 
 FORBIDDEN = "FORBIDDEN"
 
@@ -107,3 +107,50 @@ def list_history(
         .order_by(EntitlementHistory.created_at.desc(), EntitlementHistory.id.desc())
     )
     return list(db.scalars(query).all())
+
+
+# ===================== US-E04: update =====================
+
+DEFAULT_UPDATE_REASON = "Annual entitlement update"
+
+
+def update_entitlement(
+    db: Session,
+    user: CurrentUser,
+    entitlement_id: int,
+    data: EntitlementUpdate,
+) -> AbsenceEntitlement:
+    """Set a new total allocation (for example after a contract change) and record it."""
+    entitlement = get_entitlement(db, entitlement_id)
+
+    old_value = entitlement.allocated_amount
+    new_value = data.allocated_amount
+
+    if new_value == old_value:
+        raise ApiError(
+            400,
+            VALIDATION_ERROR,
+            f"The allocated amount is already {old_value}. Nothing to change.",
+        )
+
+    # Days already taken cannot be removed.
+    if new_value + entitlement.carried_over_amount < entitlement.used_amount:
+        raise ApiError(
+            400,
+            VALIDATION_ERROR,
+            f"The balance cannot drop below the {entitlement.used_amount} days already used.",
+        )
+
+    entitlement.allocated_amount = new_value
+    record_change(
+        db,
+        entitlement,
+        CHANGE_UPDATE,
+        old_value,
+        new_value,
+        data.reason or DEFAULT_UPDATE_REASON,
+        user.employee_id,
+    )
+    db.commit()
+    db.refresh(entitlement)
+    return entitlement
