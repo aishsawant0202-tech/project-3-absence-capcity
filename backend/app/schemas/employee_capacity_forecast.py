@@ -1,0 +1,43 @@
+
+"""Response schemas for Employee Capacity Forecast."""
+
+from datetime import date
+from decimal import Decimal
+
+from app.schemas.team import CamelModel
+
+
+class EmployeeCapacityAbsenceRead(CamelModel):
+    """Approved absence and its employee FTE impact."""
+
+    absence_id: int
+    employee_id: int
+    team_id: int
+    status: str
+    start_date: date
+    end_date: date
+    fte_impact: Decimal
+
+
+class DailyEmployeeCapacityRead(CamelModel):
+    """Team capacity impact for one working day."""
+
+    date: date
+    baseline_fte: Decimal
+    absent_fte: Decimal
+    available_fte: Decimal
+    min_required_fte: Decimal
+    capacity_gap_fte: Decimal
+    active_employee_count: int
+    absent_employee_count: int
+
+
+class EmployeeCapacityForecastRead(CamelModel):
+    """Capacity forecast response for a team and date range."""
+
+    contract_version: str = "1.0"
+    team_id: int
+    period_start: date
+    period_end: date
+    absences: list[EmployeeCapacityAbsenceRead]
+    daily_capacity: list[DailyEmployeeCapacityRead]

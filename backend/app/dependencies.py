@@ -119,3 +119,29 @@ def require_lead_of_team(
         )
 
     return team
+
+def require_team_lead_or_hr(
+    team_id: int,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+) -> Team:
+    """Require HR Admin access or leadership of the requested team."""
+
+    from app.services import team_service
+
+    team = team_service.get_team(db, team_id)
+
+    if user.role == SystemRole.HR_ADMIN:
+        return team
+
+    if (
+        user.role != SystemRole.TEAM_LEAD
+        or team.team_lead_employee_id != user.employee_id
+    ):
+        raise ApiError(
+            403,
+            FORBIDDEN,
+            "Only HR administrators or the team lead can access this forecast.",
+        )
+
+    return team
