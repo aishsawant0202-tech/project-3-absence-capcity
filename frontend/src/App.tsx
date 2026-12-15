@@ -33,6 +33,11 @@ import TeamsPage from "./pages/TeamsPage";
 import AbsencesPage from "./pages/AbsencesPage";
 import ApprovalsPage from "./pages/ApprovalsPage";
 import ApprovalDetailPage from "./pages/ApprovalDetailPage";
+// Entitlement Management (Member 2, US-E10)
+import AbsenceTypesPage from "./pages/AbsenceTypesPage";
+import EntitlementsPage from "./pages/EntitlementsPage";
+import BlackoutPeriodsPage from "./pages/BlackoutPeriodsPage";
+import SpecialLeavePage from "./pages/SpecialLeavePage";
 
 function App() {
   const [user, setUser] = useState<CurrentUser | null>(null);
@@ -112,6 +117,8 @@ function App() {
     user.role === "HR_ADMIN" || user.role === "TEAM_LEAD";
   // Approval Management (Member 3): Team Leads decide their team's requests, HR Admin the leads' requests
   const canApprove = user.role === "HR_ADMIN" || user.role === "TEAM_LEAD";
+  // Entitlement Management (Member 2): only HR Admin maintains entitlements and absence rules
+  const isHrAdmin = user.role === "HR_ADMIN";
 
   return (
     <main className="container">
@@ -136,6 +143,15 @@ function App() {
         <NavLink to="/absences">Absences</NavLink>
 
         {canApprove && <NavLink to="/approvals">Approvals</NavLink>}
+
+        {isHrAdmin && (
+          <>
+            <NavLink to="/entitlements">Entitlements</NavLink>
+            <NavLink to="/absence-types">Absence types</NavLink>
+            <NavLink to="/blackout-periods">Blackout periods</NavLink>
+            <NavLink to="/special-leave">Special leave</NavLink>
+          </>
+        )}
 
         <NavLink to="/my-profile">My profile</NavLink>
       </nav>
@@ -216,6 +232,15 @@ function App() {
               element={<ApprovalsRoute key={`${user.role}-${user.employee_id}`} isHr={user.role === "HR_ADMIN"} />}
             />
             <Route path="/approvals/:requestId" element={<ApprovalDetailRoute />} />
+          </>
+        )}
+
+        {isHrAdmin && (
+          <>
+            <Route path="/entitlements" element={<EntitlementsPage />} />
+            <Route path="/absence-types" element={<AbsenceTypesPage />} />
+            <Route path="/blackout-periods" element={<BlackoutPeriodsPage />} />
+            <Route path="/special-leave" element={<SpecialLeavePage />} />
           </>
         )}
 
