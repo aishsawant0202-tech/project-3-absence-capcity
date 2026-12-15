@@ -1,4 +1,4 @@
-"""Entitlement correction, update and history API (Member 2, US-E06 and US-E04)."""
+"""Entitlement correction, update, carry-over and history API (Member 2, US-E06, US-E04, US-E05)."""
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
@@ -8,6 +8,7 @@ from app.dependencies import CurrentUser, get_current_user, require_role
 from app.models import SystemRole
 from app.schemas.entitlement import EntitlementRead
 from app.schemas.entitlement_history import (
+    CarryOverCreate,
     EntitlementAdjustmentCreate,
     EntitlementHistoryRead,
     EntitlementUpdate,
@@ -65,3 +66,24 @@ def update_entitlement(
     user: CurrentUser = Depends(require_role(SystemRole.HR_ADMIN)),
 ):
     return entitlement_history_service.update_entitlement(db, user, entitlement_id, data)
+
+
+# ===================== US-E05: carry-over =====================
+
+@router.post(
+    "/{entitlement_id}/carry-over",
+    response_model=EntitlementRead,
+    summary="Carry unused days over into the next leave period (HR Admin only)",
+    description="`entitlement_id` is the OLD period (for example 2026). "
+                "The entitlement for the next period must already exist. "
+                "Leave `amount` empty to carry over all remaining days. "
+                "Returns the entitlement of the new period. Saved in the history as CARRY_OVER.",
+    tags=["Entitlements"],
+)
+def carry_over(
+    entitlement_id: int,
+    data: CarryOverCreate,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_role(SystemRole.HR_ADMIN)),
+):
+    return entitlement_history_service.carry_over(db, user, entitlement_id, data)
