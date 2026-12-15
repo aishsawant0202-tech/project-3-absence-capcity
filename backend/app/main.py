@@ -43,3 +43,6 @@ from app.routers import absence_validation
 app.include_router(absence_validation.router)
 from app.routers import entitlement_history
 app.include_router(entitlement_history.router)
+
+from app.routers import special_leaves
+app.include_router(special_leaves.router)
