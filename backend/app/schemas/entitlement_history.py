@@ -1,4 +1,4 @@
-"""Schemas for entitlement corrections, updates and history (Member 2, US-E06 and US-E04)."""
+"""Schemas for entitlement corrections, updates, carry-over and history (Member 2, US-E06, US-E04, US-E05)."""
 
 from datetime import datetime
 from decimal import Decimal
@@ -53,6 +53,26 @@ class EntitlementUpdate(CamelModel):
     """Data HR Admin sends to set a new total allocation (e.g. new contract)."""
 
     allocated_amount: Decimal = Field(ge=0, le=365, decimal_places=1)
+    reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def clean_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+# ===================== US-E05: carry-over =====================
+
+class CarryOverCreate(CamelModel):
+    """Data HR Admin sends to move unused days into the next leave period.
+
+    If amount is left out, all remaining days are carried over.
+    """
+
+    amount: Decimal | None = Field(default=None, gt=0, le=365, decimal_places=1)
     reason: str | None = Field(default=None, max_length=500)
 
     @field_validator("reason")
