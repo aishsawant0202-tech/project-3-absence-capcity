@@ -46,3 +46,6 @@ app.include_router(entitlement_history.router)
 
 from app.routers import special_leaves
 app.include_router(special_leaves.router)
+
+from app.routers import integrations        # Events from other groups
+app.include_router(integrations.router)

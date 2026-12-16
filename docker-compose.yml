@@ -22,6 +22,7 @@ services:
     container_name: absence-capacity-backend
     environment:
       DATABASE_URL: postgresql+psycopg://app_user:change_me_local@db:5432/absence_capacity
+      G2_API_KEY: ${G2_API_KEY:-}
     ports:
       - "8000:8000"
     depends_on:
