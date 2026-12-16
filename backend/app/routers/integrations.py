@@ -2,14 +2,15 @@
 
 import os
 import secrets
+from typing import Any
 
-from fastapi import APIRouter, Depends, Security, status
+from fastapi import APIRouter, Body, Depends, Path, Response, Security, status
 from fastapi.security import APIKeyHeader
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.errors import UNAUTHENTICATED, ApiError, ErrorResponse
-from app.schemas.integrations import EventReceipt, NewEmployeeRegisteredEvent
+from app.schemas.integrations import EmployeeDataReceipt
 from app.services import integration_service
 
 router = APIRouter(prefix="/api/v1/integrations", tags=["Integrations"])
@@ -24,13 +25,24 @@ def require_g2_api_key(api_key: str | None = Security(api_key_header)) -> None:
         raise ApiError(401, UNAUTHENTICATED, "Missing or wrong API key.")
 
 
-@router.post(
-    "/g2/new-employee",
-    status_code=status.HTTP_202_ACCEPTED,
-    response_model=EventReceipt,
+@router.patch(
+    "/employees/{personId}",
+    response_model=EmployeeDataReceipt,
     dependencies=[Depends(require_g2_api_key)],
-    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
+    responses={
+        201: {"model": EmployeeDataReceipt},
+        400: {"model": ErrorResponse},
+        401: {"model": ErrorResponse},
+    },
 )
-def receive_new_employee(event: NewEmployeeRegisteredEvent, db: Session = Depends(get_db)) -> EventReceipt:
-    stored = integration_service.store_new_employee_event(db, event)
-    return EventReceipt(eventId=event.eventId, duplicate=not stored)
+def patch_employee(
+    response: Response,
+    person_id: str = Path(alias="personId", max_length=50),
+    changes: dict[str, Any] = Body(min_length=1, examples=[{"startDate": "2027-01-04"}]),
+    db: Session = Depends(get_db),
+) -> EmployeeDataReceipt:
+    """Group 2 sends new or changed employee fields. 201 first time, 200 for follow-ups."""
+    record, created = integration_service.save_employee_data(db, person_id, changes)
+    if created:
+        response.status_code = status.HTTP_201_CREATED
+    return EmployeeDataReceipt(personId=person_id, created=created, fields=sorted(record.data))

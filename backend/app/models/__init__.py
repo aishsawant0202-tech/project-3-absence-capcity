@@ -32,5 +32,5 @@ from app.models.coverage_plan import CoveragePlan, CoveragePlanStatus
 __all__.extend(["CoveragePlan", "CoveragePlanStatus"])
 from app.models.entitlement_history import EntitlementHistory
 __all__.append("EntitlementHistory")
-from app.models.g2_new_employee_event import G2NewEmployeeEvent
-__all__.append("G2NewEmployeeEvent")
+from app.models.g2_employee_record import G2EmployeeRecord
+__all__.append("G2EmployeeRecord")
