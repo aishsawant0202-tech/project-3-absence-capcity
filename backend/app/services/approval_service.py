@@ -11,7 +11,7 @@ reduce team capacity; rejecting leaves capacity untouched.
 """
 
 import logging
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import or_, select
@@ -33,6 +33,11 @@ from app.models import (
 )
 from app.schemas.approval import ApproveRequest, RejectRequest
 from app.services import capacity_service, team_service
+from app.services.public_holidays import count_working_days
+from app.services.absence_validation_service import (
+    apply_approved_absence,
+    validate_absence,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,13 +52,8 @@ def _name(db: Session, employee_id: int | None) -> str | None:
 
 
 def working_days(start: date, end: date) -> int:
-    """Monday to Friday between start and end (both included). Public holidays are not known yet."""
-    days, current = 0, start
-    while current <= end:
-        if current.weekday() < 5:
-            days += 1
-        current += timedelta(days=1)
-    return days
+    """Hesse working days between start and end (both included)."""
+    return count_working_days(start, end)
 
 
 def _approver_lead_id(db: Session, requester: Employee) -> int | None:
@@ -230,7 +230,7 @@ def _substitute_options(db: Session, request: AbsenceRequest, requester: Employe
 
 
 def get_detail(db: Session, user: CurrentUser, request_id: int) -> dict:
-    """The request with entitlement-free review context (Member 2's entitlement service is not built yet)."""
+    """The request with approval, substitute and capacity review context."""
     request = _get_request(db, request_id)
     decision = _decision_of(db, request.id)
 
@@ -327,9 +327,26 @@ def approve(db: Session, user: CurrentUser, request_id: int, data: ApproveReques
     absence_type = db.get(AbsenceType, request.absence_type_id)
     if absence_type is not None and absence_type.requires_substitute and final is None:
         raise ApiError(400, VALIDATION_ERROR, "A substitute employee is required for this absence type.")
+    # Revalidate before approval: entitlement and blackout conditions may have changed.
+    validate_absence(
+        db=db,
+        employee_id=request.employee_id,
+        absence_type_id=request.absence_type_id,
+        start_date=request.start_date,
+        end_date=request.end_date,
+        lock_entitlements=True,
+    )
 
     request.substitute_employee_id = final
     request.status = AbsenceRequestStatus.APPROVED
+    # Deduct entitlement for the approved absence.
+    apply_approved_absence(
+        db=db,
+        employee_id=request.employee_id,
+        absence_type_id=request.absence_type_id,
+        start_date=request.start_date,
+        end_date=request.end_date,
+    )
     approval = _save_decision(db, AbsenceApproval(
         absence_request_id=request.id,
         approver_employee_id=user.employee_id,

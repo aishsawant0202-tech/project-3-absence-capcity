@@ -9,6 +9,7 @@ from app.models import (
     EmployeeStatus,
 )
 from app.schemas.absence import AbsenceRequestCreate, AbsenceRequestUpdate
+from app.services.absence_validation_service import validate_absence
 
 
 def check_absence_overlap(
@@ -114,7 +115,16 @@ def create_absence_request(
         end_date=data.end_date,
     )
 
-    # 6. Create the request with PENDING status.
+    # 6. Validate blackout periods, working days and entitlement.
+    validate_absence(
+        db=db,
+        employee_id=employee_id,
+        absence_type_id=data.absence_type_id,
+        start_date=data.start_date,
+        end_date=data.end_date,
+    )
+
+    # 7. Create the request with PENDING status.
     absence_request = AbsenceRequest(
         employee_id=employee_id,
         absence_type_id=data.absence_type_id,
@@ -280,6 +290,16 @@ def update_absence_request(
         start_date=final_start_date,
         end_date=final_end_date,
         exclude_request_id=absence_request_id,
+    )
+
+
+    # Validate the final request, including unchanged fields.
+    validate_absence(
+        db=db,
+        employee_id=employee_id,
+        absence_type_id=absence_type_id,
+        start_date=final_start_date,
+        end_date=final_end_date,
     )
 
     # Apply the supplied changes.

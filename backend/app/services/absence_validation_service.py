@@ -42,13 +42,21 @@ def _remaining(entitlement: AbsenceEntitlement) -> Decimal:
 
 
 def _get_entitlement(
-    db: Session, employee_id: int, absence_type_id: int, leave_period: int
+    db: Session,
+    employee_id: int,
+    absence_type_id: int,
+    leave_period: int,
+    lock: bool = False,
 ) -> AbsenceEntitlement | None:
     query = select(AbsenceEntitlement).where(
         AbsenceEntitlement.employee_id == employee_id,
         AbsenceEntitlement.absence_type_id == absence_type_id,
         AbsenceEntitlement.leave_period == leave_period,
     )
+
+    if lock:
+        query = query.with_for_update()
+
     return db.scalar(query)
 
 
@@ -79,6 +87,7 @@ def validate_absence(
     absence_type_id: int,
     start_date: date,
     end_date: date,
+    lock_entitlements: bool = False,
 ) -> dict:
     """Check dates, blackout periods and entitlement. Raise ApiError if invalid.
 
@@ -125,7 +134,9 @@ def validate_absence(
     periods = []
     if absence_type.deducts_entitlement:
         for year, days in sorted(days_by_year.items()):
-            entitlement = _get_entitlement(db, employee_id, absence_type_id, year)
+            entitlement = _get_entitlement(
+                db, employee_id, absence_type_id, year, lock=lock_entitlements
+            )
             if entitlement is None:
                 raise ApiError(
                     400,
@@ -172,7 +183,9 @@ def apply_approved_absence(
     if absence_type is None or not absence_type.deducts_entitlement:
         return
     for year, days in working_days_by_year(start_date, end_date).items():
-        entitlement = _get_entitlement(db, employee_id, absence_type_id, year)
+        entitlement = _get_entitlement(
+            db, employee_id, absence_type_id, year, lock=True
+        )
         if entitlement is not None:
             entitlement.used_amount = entitlement.used_amount + days
 

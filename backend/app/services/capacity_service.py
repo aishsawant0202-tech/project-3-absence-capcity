@@ -1,7 +1,6 @@
 
 """Business rules for team capacity and approved absences."""
 from datetime import date, timedelta
-from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -14,7 +13,9 @@ from app.models import (
     Employee,
     EmployeeStatus,
     Team,
+    AbsenceType,
 )
+from app.services.public_holidays import is_working_day
 
 
 def calculate_team_capacity(
@@ -96,12 +97,11 @@ def get_team_daily_capacity(
     period_start: date,
     period_end: date,
 ) -> list[dict]:
-    """Calculate available team capacity for each working day.
+    """Calculate available team capacity for each Hesse working day.
 
-    Working days are Monday to Friday.
-    Approved absences reduce capacity by the absent employee's FTE.
-    An employee is deducted at most once per day, even if absence
-    records overlap.
+    Approved absences whose types affect capacity reduce availability
+    by the absent employee's FTE. An employee is deducted at most
+    once per day, even if absence records overlap.
     """
 
     if period_end < period_start:
@@ -124,7 +124,6 @@ def get_team_daily_capacity(
     )
 
     employees = list(db.scalars(employee_stmt).all())
-    employees_by_id = {employee.id: employee for employee in employees}
 
     # Retrieve approved absences overlapping the requested period.
     absence_stmt = (
@@ -134,11 +133,13 @@ def get_team_daily_capacity(
             AbsenceRequest.end_date,
         )
         .join(Employee, AbsenceRequest.employee_id == Employee.id)
+        .join(AbsenceType, AbsenceRequest.absence_type_id == AbsenceType.id)
         .where(
             Employee.team_id == team_id,
             AbsenceRequest.status == AbsenceRequestStatus.APPROVED,
             AbsenceRequest.start_date <= period_end,
             AbsenceRequest.end_date >= period_start,
+            AbsenceType.affects_capacity.is_(True),
         )
     )
 
@@ -149,7 +150,7 @@ def get_team_daily_capacity(
 
     while current_date <= period_end:
         # Only Monday to Friday are working days.
-        if current_date.weekday() < 5:
+        if is_working_day(current_date):
 
             # Employees must be employed and active on this specific day.
             eligible_employees = {
