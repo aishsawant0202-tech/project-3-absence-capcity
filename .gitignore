@@ -22,3 +22,8 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Database dumps contain personal data and password hashes
+*.dump
+*.sql.gz
+*.backup
