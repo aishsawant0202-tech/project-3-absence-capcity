@@ -11,7 +11,7 @@ reduce team capacity; rejecting leaves capacity untouched.
 """
 
 import logging
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import or_, select
@@ -22,18 +22,21 @@ from app.dependencies import CurrentUser
 from app.errors import FORBIDDEN, INVALID_STATUS, NOT_FOUND, VALIDATION_ERROR, ApiError
 from app.models import (
     AbsenceApproval,
+    AbsenceEntitlement,
     AbsenceRequest,
     AbsenceRequestStatus,
     AbsenceType,
     ApprovalDecision,
     Employee,
     EmployeeStatus,
+    Notification,
     SystemRole,
     Team,
 )
+from app.models.notification import ABSENCE_APPROVED, ABSENCE_REJECTED
 from app.schemas.approval import ApproveRequest, RejectRequest
 from app.services import capacity_service, team_service
-from app.services.public_holidays import count_working_days
+from app.services.public_holidays import count_working_days, working_days_by_year
 from app.services.absence_validation_service import (
     apply_approved_absence,
     validate_absence,
@@ -174,10 +177,16 @@ def _capacity_context(db: Session, request: AbsenceRequest, requester: Employee)
         return None
 
     days = capacity_service.get_team_daily_capacity(db, requester.team_id, request.start_date, request.end_date)
-    # Days on which the requester is already counted as absent (incl. this request once it is approved)
-    already_absent = _overlapping(
-        db, requester.id, request.start_date, request.end_date, [AbsenceRequestStatus.APPROVED], exclude_id=-1
-    )
+    # An absence type that does not affect capacity (e.g. remote work) never changes the numbers
+    absence_type = db.get(AbsenceType, request.absence_type_id)
+    affects_capacity = absence_type is None or absence_type.affects_capacity
+    # Days on which the requester is already counted as absent (only types that affect capacity)
+    already_absent = [
+        a for a in _overlapping(
+            db, requester.id, request.start_date, request.end_date, [AbsenceRequestStatus.APPROVED], exclude_id=-1
+        )
+        if (t := db.get(AbsenceType, a.absence_type_id)) is None or t.affects_capacity
+    ]
 
     result = []
     for day in days:
@@ -188,7 +197,7 @@ def _capacity_context(db: Session, request: AbsenceRequest, requester: Employee)
             and (requester.end_date is None or requester.end_date >= d)
             and not any(a.start_date <= d <= a.end_date for a in already_absent)
         )
-        extra = requester.working_time_share if counted else Decimal("0.00")
+        extra = requester.working_time_share if counted and affects_capacity else Decimal("0.00")
         if_approved = day["available_fte"] - extra
         result.append({
             "date": d,
@@ -198,6 +207,44 @@ def _capacity_context(db: Session, request: AbsenceRequest, requester: Employee)
             "below_minimum_if_approved": if_approved < day["min_required_fte"],
         })
     return result
+
+
+def _entitlement_context(db: Session, request: AbsenceRequest) -> dict:
+    """Remaining leave of the requester per leave period touched by the request (AP-02)."""
+    absence_type = db.get(AbsenceType, request.absence_type_id)
+    if absence_type is None or not absence_type.deducts_entitlement:
+        return {"deducts_entitlement": False, "periods": []}
+
+    pending = request.status == AbsenceRequestStatus.PENDING
+    periods = []
+    for year, days in sorted(working_days_by_year(request.start_date, request.end_date).items()):
+        entitlement = db.scalars(select(AbsenceEntitlement).where(
+            AbsenceEntitlement.employee_id == request.employee_id,
+            AbsenceEntitlement.absence_type_id == request.absence_type_id,
+            AbsenceEntitlement.leave_period == year,
+        )).first()
+        remaining = None
+        if entitlement is not None:
+            remaining = entitlement.allocated_amount + entitlement.carried_over_amount - entitlement.used_amount
+        periods.append({
+            "leave_period": year,
+            "working_days": days,
+            "remaining_fte_days": remaining,
+            "remaining_after_approval": remaining - days if pending and remaining is not None else None,
+            "sufficient": (remaining is not None and Decimal(days) <= remaining) if pending else None,
+        })
+    return {"deducts_entitlement": True, "periods": periods}
+
+
+def _validation_result(db: Session, request: AbsenceRequest) -> dict | None:
+    """The submission checks again, as of now (what approving would run). None once decided."""
+    if request.status != AbsenceRequestStatus.PENDING:
+        return None
+    try:
+        validate_absence(db, request.employee_id, request.absence_type_id, request.start_date, request.end_date)
+    except ApiError as error:
+        return {"valid": False, "code": error.code, "message": error.message}
+    return {"valid": True, "code": None, "message": None}
 
 
 def _substitute_options(db: Session, request: AbsenceRequest, requester: Employee) -> list[dict]:
@@ -255,6 +302,8 @@ def get_detail(db: Session, user: CurrentUser, request_id: int) -> dict:
         "can_decide": request.status == AbsenceRequestStatus.PENDING and may_decide(db, user, request),
         "decision": _decision_item(db, decision) if decision else None,
         "capacity": _capacity_context(db, request, requester),
+        "entitlement": _entitlement_context(db, request),
+        "validation": _validation_result(db, request),
         "substitute_options": _substitute_options(db, request, requester),
     })
     return item
@@ -301,15 +350,45 @@ def _save_decision(db: Session, approval: AbsenceApproval) -> AbsenceApproval:
     return approval
 
 
-def _notify_requester(db: Session, request: AbsenceRequest, approval: AbsenceApproval) -> None:
-    """AP-05 notification hook. Channel not agreed yet (open point 6): log only for the MVP.
+def _queue_notification(db: Session, request: AbsenceRequest, decision: ApprovalDecision) -> None:
+    """AP-05: in-app notification for the requester (channel agreed for the MVP: in-app + log).
 
-    Never put the absence type, comment or rejection reason in a notification payload (privacy).
+    Added to the session, so it is saved together with the decision, or not at all.
+    Privacy: status and dates only. Never the absence type, comment or rejection reason.
     """
-    logger.info(
-        "Absence request %s of employee %s was %s by employee %s.",
-        request.id, request.employee_id, approval.decision.value.lower(), approval.approver_employee_id,
-    )
+    approved = decision == ApprovalDecision.APPROVED
+    period = f"{request.start_date.strftime('%d.%m.%Y')} – {request.end_date.strftime('%d.%m.%Y')}"
+    db.add(Notification(
+        employee_id=request.employee_id,
+        notification_type=ABSENCE_APPROVED if approved else ABSENCE_REJECTED,
+        absence_request_id=request.id,
+        message=f"Your absence request for {period} was {'approved' if approved else 'rejected'}.",
+        start_date=request.start_date,
+        end_date=request.end_date,
+    ))
+    logger.info("Absence request %s of employee %s was %s.", request.id, request.employee_id, decision.value.lower())
+
+
+# ===================== AP-05: notifications =====================
+
+def list_notifications(db: Session, user: CurrentUser, unread_only: bool = False) -> list[Notification]:
+    """The caller's own notifications, newest first."""
+    stmt = select(Notification).where(Notification.employee_id == user.employee_id)
+    if unread_only:
+        stmt = stmt.where(Notification.read_at.is_(None))
+    return list(db.scalars(stmt.order_by(Notification.created_at.desc(), Notification.id.desc())))
+
+
+def mark_notification_read(db: Session, user: CurrentUser, notification_id: int) -> Notification:
+    """Mark one of the caller's notifications as read. Someone else's notification is a 404."""
+    notification = db.get(Notification, notification_id)
+    if notification is None or notification.employee_id != user.employee_id:
+        raise ApiError(404, NOT_FOUND, "Notification not found.")
+    if notification.read_at is None:
+        notification.read_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(notification)
+    return notification
 
 
 def approve(db: Session, user: CurrentUser, request_id: int, data: ApproveRequest | None) -> dict:
@@ -347,6 +426,7 @@ def approve(db: Session, user: CurrentUser, request_id: int, data: ApproveReques
         start_date=request.start_date,
         end_date=request.end_date,
     )
+    _queue_notification(db, request, ApprovalDecision.APPROVED)
     approval = _save_decision(db, AbsenceApproval(
         absence_request_id=request.id,
         approver_employee_id=user.employee_id,
@@ -355,7 +435,6 @@ def approve(db: Session, user: CurrentUser, request_id: int, data: ApproveReques
         previous_substitute_employee_id=previous,
         final_substitute_employee_id=final,
     ))
-    _notify_requester(db, request, approval)
     return _decision_item(db, approval)
 
 
@@ -363,6 +442,7 @@ def reject(db: Session, user: CurrentUser, request_id: int, data: RejectRequest)
     request = _load_for_decision(db, user, request_id)
 
     request.status = AbsenceRequestStatus.REJECTED
+    _queue_notification(db, request, ApprovalDecision.REJECTED)
     approval = _save_decision(db, AbsenceApproval(
         absence_request_id=request.id,
         approver_employee_id=user.employee_id,
@@ -371,7 +451,6 @@ def reject(db: Session, user: CurrentUser, request_id: int, data: RejectRequest)
         previous_substitute_employee_id=request.substitute_employee_id,
         final_substitute_employee_id=request.substitute_employee_id,
     ))
-    _notify_requester(db, request, approval)
     return _decision_item(db, approval)
 
 

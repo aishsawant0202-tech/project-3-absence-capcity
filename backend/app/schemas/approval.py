@@ -56,6 +56,33 @@ class SubstituteOptionRead(CamelModel):
     has_pending_absence: bool = Field(description="Has a pending request in the period (warning only)")
 
 
+class EntitlementPeriodRead(CamelModel):
+    """The requester's balance in one leave period touched by the request."""
+
+    leave_period: int
+    working_days: int
+    remaining_fte_days: Decimal | None = Field(description="Remaining days now; None if there is no entitlement")
+    remaining_after_approval: Decimal | None = Field(
+        description="Remaining days after this request is approved; None once it is decided or without entitlement"
+    )
+    sufficient: bool | None = Field(description="Enough days left; None once the request is decided")
+
+
+class EntitlementContextRead(CamelModel):
+    """Remaining entitlement of the requester for this request (AP-02)."""
+
+    deducts_entitlement: bool = Field(description="False: this absence type does not use the annual leave")
+    periods: list[EntitlementPeriodRead]
+
+
+class ValidationResultRead(CamelModel):
+    """Result of the same checks that run on submission and again on approval."""
+
+    valid: bool
+    code: str | None
+    message: str | None
+
+
 class ApprovalDecisionRead(CamelModel):
     """A recorded decision: who, when, what and why."""
 
@@ -81,6 +108,10 @@ class ApprovalDetailRead(PendingApprovalRead):
     can_decide: bool = Field(description="True if the caller may approve / reject it now")
     decision: ApprovalDecisionRead | None
     capacity: list[CapacityDayRead] | None = Field(description="None if the requester has no team")
+    entitlement: EntitlementContextRead
+    validation: ValidationResultRead | None = Field(
+        description="Entitlement, blackout and working-day check as of now; None once the request is decided"
+    )
     substitute_options: list[SubstituteOptionRead]
 
 
@@ -137,3 +168,20 @@ class ApprovalHistoryRead(ApprovalDecisionRead):
     start_date: date
     end_date: date
     status: AbsenceRequestStatus
+
+
+# ===================== AP-05: notifications =====================
+
+class NotificationRead(CamelModel):
+    """An in-app notification. Contains the status and the dates only, never the reason."""
+
+    model_config = CamelModel.model_config | ConfigDict(from_attributes=True)
+
+    id: int
+    notification_type: str
+    absence_request_id: int | None
+    message: str
+    start_date: date | None
+    end_date: date | None
+    created_at: datetime
+    read_at: datetime | None

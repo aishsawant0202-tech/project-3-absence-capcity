@@ -38,10 +38,14 @@ import AbsenceTypesPage from "./pages/AbsenceTypesPage";
 import EntitlementsPage from "./pages/EntitlementsPage";
 import BlackoutPeriodsPage from "./pages/BlackoutPeriodsPage";
 import SpecialLeavePage from "./pages/SpecialLeavePage";
+import NotificationsPage from "./pages/NotificationsPage";
+import { listNotifications } from "./api/notifications";
 
 function App() {
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [unread, setUnread] = useState(0); // unread in-app notifications (AP-05)
+  const location = useLocation();
 
   async function loadCurrentUser() {
     const token = getToken();
@@ -66,6 +70,15 @@ function App() {
   useEffect(() => {
     void loadCurrentUser();
   }, []);
+
+  // Refresh the unread count after login and whenever the user moves to another page
+  useEffect(() => {
+    if (!user) {
+      setUnread(0);
+      return;
+    }
+    listNotifications(true).then((items) => setUnread(items.length)).catch(() => setUnread(0));
+  }, [user, location.pathname]);
 
   function handleLoginSuccess() {
     setCheckingAuth(true);
@@ -143,6 +156,8 @@ function App() {
         <NavLink to="/absences">Absences</NavLink>
 
         {canApprove && <NavLink to="/approvals">Approvals</NavLink>}
+
+        <NavLink to="/notifications">Notifications{unread > 0 && <span className="badge"> {unread}</span>}</NavLink>
 
         {isHrAdmin && (
           <>
@@ -224,6 +239,11 @@ function App() {
            element={<AbsencesPage employeeId={user.employee_id} />}
         />
 
+
+        <Route
+          path="/notifications"
+          element={<NotificationsPage onChanged={() => setUnread((n) => Math.max(0, n - 1))} />}
+        />
 
         {canApprove && (
           <>

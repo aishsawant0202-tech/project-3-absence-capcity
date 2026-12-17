@@ -13,10 +13,12 @@ import pytest
 
 from app.models import (
     AbsenceApproval,
+    AbsenceEntitlement,
     AbsenceRequest,
     AbsenceRequestStatus,
     AbsenceType,
     ApprovalDecision,
+    Notification,
     SystemRole,
     UserAccount,
 )
@@ -66,9 +68,21 @@ def vacation(db):
     return t
 
 
+def give_entitlement(db, employee, type_id, years, days=30):
+    """30 days of leave per year, so the request passes the entitlement check on approval."""
+    for year in years:
+        exists = db.query(AbsenceEntitlement).filter_by(
+            employee_id=employee.id, absence_type_id=type_id, leave_period=year).first()
+        if exists is None:
+            db.add(AbsenceEntitlement(employee_id=employee.id, absence_type_id=type_id,
+                                      leave_period=year, allocated_amount=days))
+    db.commit()
+
+
 @pytest.fixture
 def make_request(db, vacation):
     def _make(employee, start=MON, end=FRI, status=AbsenceRequestStatus.PENDING, substitute=None, type_id=None):
+        give_entitlement(db, employee, type_id or vacation.id, {start.year, end.year})
         r = AbsenceRequest(employee_id=employee.id, absence_type_id=type_id or vacation.id,
                            start_date=start, end_date=end, status=status,
                            substitute_employee_id=substitute.id if substitute else None,
@@ -401,3 +415,152 @@ def test_decided_request_stays_visible_to_its_approver(client, make_team, make_e
     assert r.status_code == 200
     assert r.json()["canDecide"] is False
     assert r.json()["decision"]["decision"] == ApprovalDecision.APPROVED.value
+
+
+# ---------- AP-02: remaining entitlement and validation result ----------
+
+def test_detail_shows_remaining_entitlement_and_validation(client, make_team, make_employee, make_request):
+    team_id, lead = make_team()
+    req = make_request(make_employee(team_id=team_id))
+
+    d = client.get(f"{APPROVALS}/{req.id}", headers=lead_h(lead)).json()
+
+    assert d["entitlement"]["deductsEntitlement"] is True
+    period = d["entitlement"]["periods"][0]
+    assert (period["leavePeriod"], period["workingDays"]) == (2027, 5)
+    assert (float(period["remainingFteDays"]), float(period["remainingAfterApproval"])) == (30.0, 25.0)
+    assert period["sufficient"] is True
+    assert d["validation"] == {"valid": True, "code": None, "message": None}
+
+
+def test_detail_warns_when_entitlement_is_not_enough(client, db, make_team, make_employee, make_request, vacation):
+    team_id, lead = make_team()
+    member = make_employee(team_id=team_id)
+    req = make_request(member)
+    db.query(AbsenceEntitlement).filter_by(employee_id=member.id).update({"allocated_amount": 3})
+    db.commit()
+
+    d = client.get(f"{APPROVALS}/{req.id}", headers=lead_h(lead)).json()
+
+    assert d["entitlement"]["periods"][0]["sufficient"] is False
+    assert d["validation"]["valid"] is False
+    assert d["validation"]["code"] == "INSUFFICIENT_ENTITLEMENT"
+    assert approve(client, req.id, lead_h(lead)).status_code == 400   # approval refuses it too
+
+
+def test_detail_without_entitlement_record(client, db, make_team, make_employee, make_request):
+    team_id, lead = make_team()
+    member = make_employee(team_id=team_id)
+    req = make_request(member)
+    db.query(AbsenceEntitlement).delete()
+    db.commit()
+
+    d = client.get(f"{APPROVALS}/{req.id}", headers=lead_h(lead)).json()
+
+    assert d["entitlement"]["periods"][0]["remainingFteDays"] is None
+    assert d["entitlement"]["periods"][0]["sufficient"] is False
+    assert d["validation"]["code"] == "NO_ENTITLEMENT"
+
+
+def test_type_without_entitlement_shows_no_balance(client, db, make_team, make_employee, make_request):
+    team_id, lead = make_team()
+    special = AbsenceType(code="SPECIAL", name="Special leave", deducts_entitlement=False)
+    db.add(special)
+    db.commit()
+    req = make_request(make_employee(team_id=team_id), type_id=special.id)
+
+    d = client.get(f"{APPROVALS}/{req.id}", headers=lead_h(lead)).json()
+
+    assert d["entitlement"] == {"deductsEntitlement": False, "periods": []}
+    assert d["validation"]["valid"] is True
+
+
+def test_decided_request_shows_current_balance_without_forecast(client, make_team, make_employee, make_request):
+    team_id, lead = make_team()
+    req = make_request(make_employee(team_id=team_id))
+    approve(client, req.id, lead_h(lead))
+
+    d = client.get(f"{APPROVALS}/{req.id}", headers=lead_h(lead)).json()
+
+    period = d["entitlement"]["periods"][0]
+    assert float(period["remainingFteDays"]) == 25.0
+    assert period["remainingAfterApproval"] is None and period["sufficient"] is None
+    assert d["validation"] is None
+
+
+def test_capacity_preview_ignores_types_that_do_not_affect_capacity(client, db, make_team, make_employee, make_request):
+    team_id, lead = make_team(min_fte=2)
+    member = make_employee(team_id=team_id)
+    remote = AbsenceType(code="REMOTE", name="Remote work", deducts_entitlement=False, affects_capacity=False)
+    db.add(remote)
+    db.commit()
+    req = make_request(member, type_id=remote.id)
+
+    day = client.get(f"{APPROVALS}/{req.id}", headers=lead_h(lead)).json()["capacity"][0]
+
+    assert float(day["availableFte"]) == float(day["availableIfApprovedFte"]) == 2.0
+    assert day["belowMinimumIfApproved"] is False
+
+
+# ---------- AP-05: in-app notifications ----------
+
+NOTIFICATIONS = "/api/v1/notifications"
+
+
+def test_approval_and_rejection_notify_the_requester(client, make_team, make_employee, make_request):
+    team_id, lead = make_team()
+    member = make_employee(team_id=team_id)
+    approved = make_request(member)
+    rejected = make_request(member, start=date(2027, 3, 1), end=date(2027, 3, 2))
+
+    assert approve(client, approved.id, lead_h(lead)).status_code == 200
+    assert reject(client, rejected.id, lead_h(lead), reason="Release week").status_code == 200
+
+    items = client.get(NOTIFICATIONS, headers=headers("EMPLOYEE", member.id)).json()
+    assert [i["notificationType"] for i in items] == ["ABSENCE_REJECTED", "ABSENCE_APPROVED"]
+    assert items[0]["message"] == "Your absence request for 01.03.2027 – 02.03.2027 was rejected."
+    assert items[1]["message"] == "Your absence request for 04.01.2027 – 08.01.2027 was approved."
+    assert items[0]["readAt"] is None
+
+
+def test_notification_contains_no_private_details(client, make_team, make_employee, make_request):
+    team_id, lead = make_team()
+    member = make_employee(team_id=team_id)
+    req = make_request(member)                       # comment "Family trip", type "Vacation"
+    reject(client, req.id, lead_h(lead), reason="Confidential reason")
+
+    text = client.get(NOTIFICATIONS, headers=headers("EMPLOYEE", member.id)).text
+
+    for secret in ("Family trip", "Vacation", "Confidential reason"):
+        assert secret not in text
+
+
+def test_failed_decision_creates_no_notification(client, db, make_team, make_employee, make_request):
+    team_id, lead = make_team()
+    member = make_employee(team_id=team_id)
+    req = make_request(member)
+    assert approve(client, req.id, lead_h(lead)).status_code == 200
+
+    assert approve(client, req.id, lead_h(lead)).status_code == 409      # second decision refused
+
+    assert db.query(Notification).count() == 1
+
+
+def test_notifications_are_private_and_can_be_marked_read(client, make_team, make_employee, make_request):
+    team_id, lead = make_team()
+    member = make_employee(team_id=team_id)
+    colleague = make_employee(team_id=team_id)
+    approve(client, make_request(member).id, lead_h(lead))
+    mine = headers("EMPLOYEE", member.id)
+    note = client.get(NOTIFICATIONS, headers=mine).json()[0]
+
+    assert client.get(NOTIFICATIONS, headers=headers("EMPLOYEE", colleague.id)).json() == []
+    assert client.patch(f"{NOTIFICATIONS}/{note['id']}/read", headers=headers("EMPLOYEE", colleague.id)).status_code == 404
+    assert client.get(f"{NOTIFICATIONS}?unreadOnly=true", headers=mine).json() != []
+
+    read = client.patch(f"{NOTIFICATIONS}/{note['id']}/read", headers=mine)
+
+    assert read.status_code == 200 and read.json()["readAt"] is not None
+    assert client.get(f"{NOTIFICATIONS}?unreadOnly=true", headers=mine).json() == []
+    assert client.get(NOTIFICATIONS).status_code == 401
+    assert client.patch(f"{NOTIFICATIONS}/999/read", headers=mine).status_code == 404
