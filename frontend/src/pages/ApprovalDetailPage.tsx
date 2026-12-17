@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { formatDate } from "../api/employees";
 import { ApprovalDetail, approveRequest, getApproval, rejectRequest } from "../api/approvals";
+import type { EntitlementPeriod } from "../api/approvals";
 
 interface Props {
   onDecided: (message: string) => void; // back to the list with a success message
@@ -99,11 +100,61 @@ export default function ApprovalDetailPage({ onDecided }: Props) {
 
       <CapacityPanel detail={d} />
 
-      <p className="notice">Remaining entitlement will be shown here once Entitlement Management (Member 2) is available.</p>
+      <EntitlementPanel detail={d} />
 
       {d.canDecide && <DecisionForm detail={d} onDecided={onDecided} />}
     </section>
   );
+}
+
+/** Remaining leave of the requester and the result of the submission checks (AP-02). */
+function EntitlementPanel({ detail }: { detail: ApprovalDetail }) {
+  const { entitlement, validation } = detail;
+  const decided = detail.status !== "PENDING";
+  return (
+    <>
+      <h3>Entitlement</h3>
+      {!entitlement.deductsEntitlement ? (
+        <p className="notice">This absence type does not use the annual leave.</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Leave period</th>
+                <th className="num">Working days requested</th>
+                <th className="num">Remaining {decided ? "now" : "before"}</th>
+                {!decided && <th className="num">Remaining if approved</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {entitlement.periods.map((p) => (
+                <tr key={p.leavePeriod}>
+                  <td>{p.leavePeriod}</td>
+                  <td className="num">{p.workingDays}</td>
+                  <td className="num">{remaining(p.remainingFteDays)}</td>
+                  {!decided && (
+                    <td className="num">
+                      {remaining(p.remainingAfterApproval)}
+                      {p.sufficient === false && <span className="badge badge-inactive">not enough</span>}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {validation && !validation.valid && (
+        <p className="form-error" role="alert">Approving will be refused: {validation.message}</p>
+      )}
+      {validation?.valid && <p className="hint">Entitlement and blackout checks passed.</p>}
+    </>
+  );
+}
+
+function remaining(value: EntitlementPeriod["remainingFteDays"]): string {
+  return value === null ? "no entitlement" : String(Number(value));
 }
 
 function CapacityPanel({ detail }: { detail: ApprovalDetail }) {

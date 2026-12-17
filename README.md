@@ -236,5 +236,7 @@ A second decision or a cancelled request → 409 `INVALID_STATUS`.
 | 7 | another `TEAM_LEAD` / `EMPLOYEE` | open `/approvals/{id}` | 403 message / no Approvals tab |
 | 8 | `TEAM_LEAD` | submit an own request; then log in as `HR_ADMIN` → Approvals | HR Admin sees and decides it |
 
-**Not yet included:** remaining entitlement on the review page (waits for Member 2's entitlement service);
-notifications are only logged on the server until the team agrees a channel (open point 6).
+The review page also shows the requester's **remaining entitlement** (before and after approval) and the result of the
+submission checks. Approving or rejecting creates an **in-app notification** for the requester (menu: *Notifications*,
+`GET /api/v1/notifications`, `PATCH /api/v1/notifications/{id}/read`). It contains the status and the dates only,
+never the absence type, comment or rejection reason.

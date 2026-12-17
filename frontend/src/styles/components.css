@@ -363,3 +363,9 @@ tr.clickable:hover {
 .demo-bar input {
   width: 80px;
 }
+
+/* AP-05 notifications */
+.notification-list { list-style: none; padding: 0; margin: 0; }
+.notification { padding: 0.6rem 0; border-bottom: 1px solid #e3e6ea; }
+.notification.unread { font-weight: 600; }
+.notification button { margin-left: 0.75rem; }

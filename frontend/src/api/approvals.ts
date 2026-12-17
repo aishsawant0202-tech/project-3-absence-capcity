@@ -52,6 +52,28 @@ export interface ApprovalDecisionRecord {
   decidedAt: string;
 }
 
+/** Balance of the requester in one leave period touched by the request. Numbers may arrive as strings. */
+export interface EntitlementPeriod {
+  leavePeriod: number;
+  workingDays: number;
+  remainingFteDays: number | string | null;
+  remainingAfterApproval: number | string | null;
+  sufficient: boolean | null;
+}
+
+export interface EntitlementContext {
+  /** false: this absence type does not use the annual leave. */
+  deductsEntitlement: boolean;
+  periods: EntitlementPeriod[];
+}
+
+/** Entitlement, blackout and working-day check as of now (null once the request is decided). */
+export interface ValidationResult {
+  valid: boolean;
+  code: string | null;
+  message: string | null;
+}
+
 /** AP-02: a request with the context the approver needs. */
 export interface ApprovalDetail extends PendingApproval {
   requiresSubstitute: boolean;
@@ -60,6 +82,8 @@ export interface ApprovalDetail extends PendingApproval {
   canDecide: boolean;
   decision: ApprovalDecisionRecord | null;
   capacity: CapacityDay[] | null;
+  entitlement: EntitlementContext;
+  validation: ValidationResult | null;
   substituteOptions: SubstituteOption[];
 }
 

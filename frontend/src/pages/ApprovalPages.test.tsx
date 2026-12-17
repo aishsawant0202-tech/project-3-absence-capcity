@@ -67,6 +67,11 @@ function detail(overrides: Partial<ApprovalDetail> = {}): ApprovalDetail {
       { date: "2027-01-04", minRequiredFte: 2, availableFte: 2, availableIfApprovedFte: 1, belowMinimumIfApproved: true },
       { date: "2027-01-05", minRequiredFte: 2, availableFte: 3, availableIfApprovedFte: 2, belowMinimumIfApproved: false },
     ],
+    entitlement: {
+      deductsEntitlement: true,
+      periods: [{ leavePeriod: 2027, workingDays: 5, remainingFteDays: "30.0", remainingAfterApproval: "25.0", sufficient: true }],
+    },
+    validation: { valid: true, code: null, message: null },
     substituteOptions: [
       { employeeId: 12, name: "Cara Schmidt", available: true, hasPendingAbsence: false },
       { employeeId: 13, name: "Dan Busy", available: false, hasPendingAbsence: false },
@@ -163,6 +168,42 @@ describe("ApprovalDetailPage", () => {
     expect(screen.getByText("Family trip")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("below its minimum capacity on 1 working day(s)");
     expect(screen.getByText("below minimum")).toBeInTheDocument();
+  });
+
+  it("shows the remaining entitlement before and after approval", async () => {
+    getApproval.mockResolvedValue(detail());
+    renderDetail();
+
+    expect(await screen.findByRole("heading", { name: "Entitlement" })).toBeInTheDocument();
+    expect(screen.getByText("Remaining if approved")).toBeInTheDocument();
+    expect(screen.getByText("30")).toBeInTheDocument();
+    expect(screen.getByText("25")).toBeInTheDocument();
+    expect(screen.getByText("Entitlement and blackout checks passed.")).toBeInTheDocument();
+    expect(screen.queryByText(/once Entitlement Management/)).not.toBeInTheDocument();
+  });
+
+  it("warns when the entitlement is not enough or missing", async () => {
+    getApproval.mockResolvedValue(detail({
+      entitlement: {
+        deductsEntitlement: true,
+        periods: [{ leavePeriod: 2027, workingDays: 5, remainingFteDays: null, remainingAfterApproval: null, sufficient: false }],
+      },
+      validation: { valid: false, code: "NO_ENTITLEMENT", message: "No entitlement for Vacation in 2027" },
+    }));
+    renderDetail();
+
+    expect(await screen.findAllByText("no entitlement")).toHaveLength(2);
+    expect(screen.getByText("not enough")).toBeInTheDocument();
+    expect(screen.getByText(/Approving will be refused: No entitlement for Vacation in 2027/)).toBeInTheDocument();
+  });
+
+  it("says so when the absence type does not use the annual leave", async () => {
+    getApproval.mockResolvedValue(detail({
+      entitlement: { deductsEntitlement: false, periods: [] },
+    }));
+    renderDetail();
+
+    expect(await screen.findByText("This absence type does not use the annual leave.")).toBeInTheDocument();
   });
 
   it("approves with a comment and keeps the substitute", async () => {

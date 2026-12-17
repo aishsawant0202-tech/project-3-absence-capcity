@@ -19,6 +19,8 @@ app.include_router(absences.router)
 app.include_router(accounts.router)
 app.include_router(absence_types.router)   # Absence type management for HR Admin (Member 2)
 app.include_router(approvals.router)       # Approval Management: Team Lead / HR Admin decisions (Member 3)
+from app.routers import notifications
+app.include_router(notifications.router)  # In-app notifications for approval decisions (Member 3)
 app.include_router(employee_capacity_forecast.router)
 
 @app.get("/health", tags=["Health"])
