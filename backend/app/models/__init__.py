@@ -34,3 +34,7 @@ from app.models.entitlement_history import EntitlementHistory
 __all__.append("EntitlementHistory")
 from app.models.notification import Notification
 __all__.append("Notification")
+from app.models.medical_certificate import MedicalCertificate
+__all__.append("MedicalCertificate")
+from app.models.medical_certificate_file import MedicalCertificateFile
+__all__.append("MedicalCertificateFile")

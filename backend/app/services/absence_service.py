@@ -72,13 +72,8 @@ def create_absence_request(
             "Selected absence type does not exist or is inactive.",
         )
 
-    # 3. Check whether a substitute is required.
-    if absence_type.requires_substitute and data.substitute_employee_id is None:
-        raise ApiError(
-            400,
-            VALIDATION_ERROR,
-            "A substitute employee is required for this absence type.",
-        )
+    # 3. Member 2: the employee does not have to choose a substitute any more.
+    #    If the type needs one, the Team Lead sets it when approving (approval_service).
 
     
 
@@ -234,12 +229,7 @@ def update_absence_request(
         absence_request.substitute_employee_id,
     )
 
-    if absence_type.requires_substitute and substitute_employee_id is None:
-        raise ApiError(
-            400,
-            VALIDATION_ERROR,
-            "A substitute employee is required for this absence type.",
-        )
+    # Member 2: substitute is optional for the employee; the Team Lead sets it when approving.
 
     if substitute_employee_id is not None:
         if substitute_employee_id == employee_id:
@@ -346,7 +336,7 @@ def list_active_absence_types(db: Session) -> list[AbsenceType]:
     """Return all active absence types."""
 
     return db.query(AbsenceType).filter(
-        AbsenceType.is_active.is_(True)
+        AbsenceType.is_active.is_(True),
     ).order_by(
         AbsenceType.name
     ).all()

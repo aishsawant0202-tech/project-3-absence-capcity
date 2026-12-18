@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";            // React tools: state, effects
 import { useLocation, useNavigate } from "react-router-dom";                   // Page addresses
 import { ApiError, DemoUser } from "../api/client";
-import { Employee, EmployeeStatus, EmploymentType, fullName, listEmployees } from "../api/employees";
+import { Employee, EmployeeStatus, EmploymentType, fullName, listEmployees, workingTimeLabel } from "../api/employees";
 import { Team, listTeams } from "../api/teams";
 
 interface Props {
@@ -24,7 +24,8 @@ export default function EmployeesPage({ user }: Props) {
   const [teamId, setTeamId] = useState("");
   const [status, setStatus] = useState<EmployeeStatus | "">("");
   const [type, setType] = useState<EmploymentType | "">("");
-  const anyFilter = search.trim() !== "" || teamId !== "" || status !== "" || type !== "";
+  const [workingTime, setWorkingTime] = useState<"" | "FULL" | "PART">(""); // filtered here in the page, not by the backend
+  const anyFilter = search.trim() !== "" || teamId !== "" || status !== "" || type !== "" || workingTime !== "";
 
   const load = useCallback(async () => {                       // Ask the backend for the list
     setLoading(true);
@@ -55,7 +56,13 @@ export default function EmployeesPage({ user }: Props) {
     setTeamId("");
     setStatus("");
     setType("");
+    setWorkingTime("");
   }
+
+  // Full-time = 1.0 FTE, part-time = less than 1.0 FTE
+  const shown = employees.filter((e) =>
+    workingTime === "FULL" ? e.workingTimeShare >= 1 : workingTime === "PART" ? e.workingTimeShare < 1 : true,
+  );
 
   return (
     <section>
@@ -98,6 +105,14 @@ export default function EmployeesPage({ user }: Props) {
             <option value="INACTIVE">Inactive</option>
           </select>
         </label>
+        <label>
+          Working time{" "}
+          <select value={workingTime} onChange={(e) => setWorkingTime(e.target.value as "" | "FULL" | "PART")}>
+            <option value="">All</option>
+            <option value="FULL">Full-time</option>
+            <option value="PART">Part-time</option>
+          </select>
+        </label>
         {anyFilter && <button className="link" onClick={clearFilters}>Clear filters</button>}
       </div>
 
@@ -107,7 +122,7 @@ export default function EmployeesPage({ user }: Props) {
         <div className="form-error" role="alert">
           {error} <button onClick={load}>Retry</button>
         </div>
-      ) : employees.length === 0 ? (
+      ) : shown.length === 0 ? (
         <p className="empty">
           {anyFilter ? "No employee matches these filters." : "No employees yet."}
           {!anyFilter && isHr && " Add the first one with “+ Add employee”."}
@@ -123,11 +138,12 @@ export default function EmployeesPage({ user }: Props) {
                   <th>Job title</th>
                   <th>Team</th>
                   <th>Type</th>
+                  <th>Working time</th>
                   <th>Status</th>
                 </tr>
               </thead>
               <tbody>
-                {employees.map((e) => (
+                {shown.map((e) => (
                   <tr key={e.id} className="clickable" onClick={() => navigate(`/employees/${e.id}`)}>
                     <td>
                       <button
@@ -144,13 +160,14 @@ export default function EmployeesPage({ user }: Props) {
                     <td>{e.jobTitle || "—"}</td>
                     <td>{e.teamId == null ? "—" : teamName.get(e.teamId) ?? `Team #${e.teamId}`}</td>
                     <td>{e.employmentType === "PERMANENT" ? "Permanent" : "Contract"}</td>
+                    <td>{workingTimeLabel(e)}</td>
                     <td><span className={`badge ${e.status === "ACTIVE" ? "" : "badge-inactive"}`}>{e.status}</span></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="hint">{employees.length} employee(s)</p>
+          <p className="hint">{shown.length} employee(s)</p>
         </>
       )}
     </section>

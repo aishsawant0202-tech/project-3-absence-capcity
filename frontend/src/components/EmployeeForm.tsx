@@ -47,6 +47,9 @@ function validate(v: {
   return errors;
 }
 
+
+/** Only two choices: full-time (1.0) or part-time (less than 1.0, new employees get 0.5). */
+
 export default function EmployeeForm({ initial, canSubmit, onSubmit, onCancel }: Props) {
   // One state per field; Edit starts with the current values
   const [firstName, setFirstName] = useState(initial?.firstName ?? "");
@@ -57,6 +60,8 @@ export default function EmployeeForm({ initial, canSubmit, onSubmit, onCancel }:
   const [teamId, setTeamId] = useState(initial?.teamId != null ? String(initial.teamId) : "");
   const [employmentType, setEmploymentType] = useState<EmploymentType>(initial?.employmentType ?? "PERMANENT");
   const [fte, setFte] = useState(initial ? String(initial.workingTimeShare) : "1");
+  // Part-time keeps an existing value (e.g. 0.8), so editing does not change it by mistake
+  const partTimeValue = initial && initial.workingTimeShare < 1 ? String(initial.workingTimeShare) : "0.5";
   const [startDate, setStartDate] = useState(initial?.startDate ?? "");
   const [endDate, setEndDate] = useState(initial?.endDate ?? "");
 
@@ -181,7 +186,19 @@ export default function EmployeeForm({ initial, canSubmit, onSubmit, onCancel }:
               <option value="CONTRACT">Contract</option>
             </select>
           </div>
-          {textField("workingTimeShare", "Working-time share (FTE) *", fte, setFte, "number", "1 = full-time, 0.5 = half-time")}
+          <div className="field">
+            <label htmlFor="employee-workingTimeShare">Working time *</label>
+            <select
+              id="employee-workingTimeShare"
+              value={fte}
+              onChange={(e) => setFte(e.target.value)}
+              aria-invalid={!!errors.workingTimeShare}
+            >
+              <option value="1">Full-time</option>
+              <option value={partTimeValue}>Part-time</option>
+            </select>
+            {errors.workingTimeShare && <p className="field-error">{errors.workingTimeShare}</p>}
+          </div>
         </div>
 
         <div className="form-row">

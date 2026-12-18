@@ -9,6 +9,8 @@ from app.models import SystemRole
 from app.schemas.entitlement import EntitlementRead
 from app.schemas.entitlement_history import (
     CarryOverCreate,
+    YearEndReport,
+    YearEndRun,
     EntitlementAdjustmentCreate,
     EntitlementHistoryRead,
     EntitlementUpdate,
@@ -87,3 +89,39 @@ def carry_over(
     user: CurrentUser = Depends(require_role(SystemRole.HR_ADMIN)),
 ):
     return entitlement_history_service.carry_over(db, user, entitlement_id, data)
+
+
+
+# ===================== US-E05: year-end job for everybody (German law, BUrlG section 7) =====================
+
+@router.post(
+    "/carry-over/run",
+    response_model=YearEndReport,
+    summary="Year-end: carry over remaining days of ALL employees (HR Admin only)",
+    description="Send the OLD year, for example `{\"year\": 2026}`. Every remaining day of 2026 moves into 2027 "
+                "(the 2027 entitlement must exist). Carried-over days can be used until 31 March. "
+                "Returns one line per entitlement: CARRIED or SKIPPED with the reason.",
+    tags=["Entitlements"],
+)
+def run_year_end_carry_over(
+    data: YearEndRun,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_role(SystemRole.HR_ADMIN)),
+):
+    return entitlement_history_service.run_year_end_carry_over(db, user, data.year)
+
+
+@router.post(
+    "/carry-over/expire",
+    response_model=YearEndReport,
+    summary="After 31 March: remove unused carried-over days (HR Admin only)",
+    description="Send the NEW year, for example `{\"year\": 2027}`. Allowed only after 31 March of that year. "
+                "Carried-over days that were not used expire and are saved in the history as EXPIRY.",
+    tags=["Entitlements"],
+)
+def run_carry_over_expiry(
+    data: YearEndRun,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_role(SystemRole.HR_ADMIN)),
+):
+    return entitlement_history_service.run_carry_over_expiry(db, user, data.year)

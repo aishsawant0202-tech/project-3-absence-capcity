@@ -16,6 +16,7 @@ from app.database import Base
 CHANGE_CORRECTION = "CORRECTION"   # US-E06
 CHANGE_UPDATE = "UPDATE"           # US-E04
 CHANGE_CARRY_OVER = "CARRY_OVER"   # US-E05
+CHANGE_EXPIRY = "EXPIRY"           # US-E05: unused carried-over days after 31 March
 
 
 class EntitlementHistory(Base):

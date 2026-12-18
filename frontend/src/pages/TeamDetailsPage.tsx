@@ -172,7 +172,7 @@ function MembersTable({ members, leadId }: { members: TeamMember[]; leadId: numb
         <tr>
           <th>Name</th>
           {full && <th>Job title</th>}
-          {full && <th className="num">FTE</th>}
+          {full && <th>Working time</th>}
           {full && <th>Status</th>}
         </tr>
       </thead>
@@ -181,7 +181,7 @@ function MembersTable({ members, leadId }: { members: TeamMember[]; leadId: numb
           <tr key={m.id}>
             <td>{m.name}{m.id === leadId && <span className="badge badge-lead">Lead</span>}</td>
             {full && <td>{m.jobTitle || "—"}</td>}
-            {full && <td className="num">{m.workingTimeShare}</td>}
+            {full && <td>{m.workingTimeShare === undefined ? "—" : m.workingTimeShare >= 1 ? "Full-time" : "Part-time"}</td>}
             {full && (
               <td><span className={`badge ${m.status === "ACTIVE" ? "" : "badge-inactive"}`}>{m.status}</span></td>
             )}

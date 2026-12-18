@@ -41,6 +41,7 @@ import AbsenceTypesPage from "./pages/AbsenceTypesPage";
 import EntitlementsPage from "./pages/EntitlementsPage";
 import BlackoutPeriodsPage from "./pages/BlackoutPeriodsPage";
 import SpecialLeavePage from "./pages/SpecialLeavePage";
+import DoctorNotesPage from "./pages/DoctorNotesPage";
 import NotificationsPage from "./pages/NotificationsPage";
 import { listNotifications } from "./api/notifications";
 
@@ -179,6 +180,7 @@ function App() {
             <NavLink to="/absence-types">Absence types</NavLink>
             <NavLink to="/blackout-periods">Blackout periods</NavLink>
             <NavLink to="/special-leave">Special leave</NavLink>
+            <NavLink to="/doctor-notes">Doctor's notes</NavLink>
           </>
         )}
 
@@ -284,6 +286,7 @@ function App() {
             <Route path="/absence-types" element={<AbsenceTypesPage />} />
             <Route path="/blackout-periods" element={<BlackoutPeriodsPage />} />
             <Route path="/special-leave" element={<SpecialLeavePage />} />
+            <Route path="/doctor-notes" element={<DoctorNotesPage />} />
           </>
         )}
 

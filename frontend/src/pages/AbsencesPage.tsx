@@ -14,6 +14,7 @@ import { getEmployee, listEmployees, fullName } from "../api/employees";
 import type { Employee } from "../api/employees";
 import { listApprovalHistory } from "../api/approvals";
 import type { ApprovalHistoryItem } from "../api/approvals";
+import MyDoctorNotes from "../components/MyDoctorNotes"; // Member 2: upload doctor's notes (US-E11)
 
 interface AbsencesPageProps {
   employeeId: number;
@@ -374,40 +375,7 @@ const handleEditClick = (request: AbsenceRequest) => {
             </select>
           </div>
 
-          {absenceTypes.find(
-  (type) => type.id === Number(selectedAbsenceTypeId)
-)?.requiresSubstitute && (
-  <div className="field">
-    <label htmlFor="substituteEmployee">
-      Substitute employee
-    </label>
-
-    <select
-      id="substituteEmployee"
-      value={selectedSubstituteEmployeeId}
-      onChange={(event) =>
-        setSelectedSubstituteEmployeeId(event.target.value)
-      }
-      required
-    >
-      <option value="">
-        Select a substitute employee
-      </option>
-
-      {eligibleSubstitutes.map((employee) => (
-        <option key={employee.id} value={employee.id}>
-          {fullName(employee)}
-        </option>
-      ))}
-    </select>
-
-    {eligibleSubstitutes.length === 0 && (
-      <p className="hint">
-        No eligible substitute employees are available in your team.
-      </p>
-    )}
-  </div>
-)}
+          {/* Member 2: the employee does not choose a substitute here. The Team Lead can still set one when approving. */}
 
           <div className="form-row">
             <div className="field">
@@ -504,6 +472,9 @@ const handleEditClick = (request: AbsenceRequest) => {
         </div>
       )}
 
+
+      {/* Member 2 (US-E11): sick leave that needs a doctor's note */}
+      <MyDoctorNotes reloadKey={requests.length} />
 
       {/* Absence requests */}
       {requests.length === 0 ? (

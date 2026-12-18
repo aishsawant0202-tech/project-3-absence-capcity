@@ -89,3 +89,8 @@ export function formatDate(value: string | null): string {
   const [y, m, d] = value.split("-");
   return `${d}.${m}.${y}`;
 }
+
+/** 1.0 -> "Full-time", less than 1.0 -> "Part-time". */
+export function workingTimeLabel(e: Pick<Employee, "workingTimeShare">): string {
+  return e.workingTimeShare >= 1 ? "Full-time" : "Part-time";
+}

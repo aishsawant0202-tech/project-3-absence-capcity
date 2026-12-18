@@ -32,6 +32,10 @@ class AbsenceTypeCreate(CamelModel):
     requires_substitute: bool = False
     deducts_entitlement: bool = True
     affects_capacity: bool = True
+    # Doctor's note (eAU) needed when the absence is longer than this many calendar days. Empty = never.
+    medical_certificate_after_days: int | None = Field(default=None, ge=0, le=365)
+    # Requests of this type are approved by HR Admin instead of the Team Lead (e.g. special leave).
+    hr_only: bool = False
 
     @field_validator("code")
     @classmethod
@@ -53,6 +57,8 @@ class AbsenceTypeUpdate(CamelModel):
     requires_substitute: bool | None = None
     deducts_entitlement: bool | None = None
     affects_capacity: bool | None = None
+    medical_certificate_after_days: int | None = Field(default=None, ge=0, le=365)
+    hr_only: bool | None = None
 
     @field_validator("code")
     @classmethod
@@ -83,6 +89,8 @@ class AbsenceTypeAdminRead(CamelModel):
     requires_substitute: bool
     deducts_entitlement: bool
     affects_capacity: bool
+    medical_certificate_after_days: int | None
+    hr_only: bool
     is_active: bool
     created_at: datetime
     updated_at: datetime

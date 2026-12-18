@@ -17,6 +17,8 @@ const EMPTY: AbsenceTypeInput = {
   requiresSubstitute: false,
   deductsEntitlement: true,
   affectsCapacity: true,
+  medicalCertificateAfterDays: null,
+  hrOnly: false,
 };
 
 export default function AbsenceTypesPage() {
@@ -63,6 +65,8 @@ export default function AbsenceTypesPage() {
       requiresSubstitute: t.requiresSubstitute,
       deductsEntitlement: t.deductsEntitlement,
       affectsCapacity: t.affectsCapacity,
+      medicalCertificateAfterDays: t.medicalCertificateAfterDays,
+      hrOnly: t.hrOnly,
     });
     setFormError("");
     setMessage("");
@@ -155,6 +159,29 @@ export default function AbsenceTypesPage() {
             />{" "}
             Reduces team capacity
           </label>
+          <br />
+          <label>
+            <input
+              type="checkbox"
+              checked={form.hrOnly}
+              onChange={(e) => setForm({ ...form, hrOnly: e.target.checked })}
+            />{" "}
+            Approved by HR instead of the Team Lead (e.g. special leave)
+          </label>
+          <div className="field">
+            <label htmlFor="at-note">Doctor's note needed after (calendar days)</label>
+            <input
+              id="at-note"
+              type="number"
+              min={0}
+              max={365}
+              value={form.medicalCertificateAfterDays ?? ""}
+              onChange={(e) =>
+                setForm({ ...form, medicalCertificateAfterDays: e.target.value === "" ? null : Number(e.target.value) })
+              }
+            />
+            <p className="hint">Sick leave in Germany: 3. Leave empty if no doctor's note is needed.</p>
+          </div>
           <div className="actions">
             <button type="submit" className="primary" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
             <button type="button" onClick={() => setEditingId(null)}>Cancel</button>
@@ -178,6 +205,8 @@ export default function AbsenceTypesPage() {
                 <th>Uses entitlement</th>
                 <th>Substitute</th>
                 <th>Reduces capacity</th>
+                <th>Doctor's note</th>
+                <th>Approved by</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
@@ -190,6 +219,8 @@ export default function AbsenceTypesPage() {
                   <td>{yesNo(t.deductsEntitlement)}</td>
                   <td>{yesNo(t.requiresSubstitute)}</td>
                   <td>{yesNo(t.affectsCapacity)}</td>
+                  <td>{t.medicalCertificateAfterDays == null ? "No" : `After ${t.medicalCertificateAfterDays} days`}</td>
+                  <td>{t.hrOnly ? "HR Admin" : "Team Lead"}</td>
                   <td><span className={`badge ${t.isActive ? "" : "badge-inactive"}`}>{t.isActive ? "ACTIVE" : "INACTIVE"}</span></td>
                   <td>
                     <button className="link" onClick={() => openEdit(t)}>Edit</button>{" "}

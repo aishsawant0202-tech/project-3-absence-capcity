@@ -51,6 +51,21 @@ class AbsenceType(Base):
         server_default=text("true"),
     )
 
+    # NEW (US-E11): sick leave needs a doctor's note (eAU) when it lasts MORE than this many
+    # calendar days. German law (EFZG section 5): 3. Empty = no note needed. 0 = from day 1.
+    medical_certificate_after_days: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    # NEW (US-E08): requests of this type are approved by HR Admin, not by the Team Lead (e.g. special leave).
+    hr_only: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
