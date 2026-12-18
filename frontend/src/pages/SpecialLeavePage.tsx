@@ -17,9 +17,9 @@ export default function SpecialLeavePage() {
 
   useEffect(() => {
     listEmployees({ status: "ACTIVE" }).then(setEmployees).catch(() => setEmployees([]));
-    // Only active types that do NOT use the entitlement can be special leave.
+    // Only active types that do NOT use the entitlement can be special leave (not sick leave, which needs a doctor's note).
     listAllAbsenceTypes()
-      .then((all) => setTypes(all.filter((t) => t.isActive && !t.deductsEntitlement)))
+      .then((all) => setTypes(all.filter((t) => t.isActive && !t.deductsEntitlement && t.medicalCertificateAfterDays == null)))
       .catch(() => setTypes([]));
   }, []);
 

@@ -15,6 +15,8 @@ export interface AbsenceTypeAdmin {
   requiresSubstitute: boolean;
   deductsEntitlement: boolean;
   affectsCapacity: boolean;
+  medicalCertificateAfterDays: number | null; // doctor's note needed after this many calendar days, null = never
+  hrOnly: boolean; // requests of this type are approved by HR Admin, not by the Team Lead (e.g. special leave)
   isActive: boolean;
 }
 
@@ -25,6 +27,8 @@ export interface AbsenceTypeInput {
   requiresSubstitute: boolean;
   deductsEntitlement: boolean;
   affectsCapacity: boolean;
+  medicalCertificateAfterDays: number | null;
+  hrOnly: boolean;
 }
 
 /** All types, including inactive ones (HR Admin only). */
@@ -67,7 +71,7 @@ export interface EntitlementInput {
 export interface EntitlementHistoryEntry {
   id: number;
   entitlementId: number;
-  changeType: "CORRECTION" | "UPDATE" | "CARRY_OVER";
+  changeType: "CORRECTION" | "UPDATE" | "CARRY_OVER" | "EXPIRY";
   amount: number;
   oldValue: number;
   newValue: number;
@@ -114,6 +118,34 @@ export function carryOverEntitlement(id: number, amount: number | null, reason: 
 /** US-E06: change history, newest first. */
 export function getEntitlementHistory(id: number): Promise<EntitlementHistoryEntry[]> {
   return apiRequest<EntitlementHistoryEntry[]>("GET", `/api/v1/entitlements/${id}/history`);
+}
+
+// ===================== Year-end job (US-E05, German law BUrlG section 7) =====================
+
+export interface YearEndItem {
+  entitlementId: number;
+  employeeId: number;
+  absenceTypeId: number;
+  days: number;
+  status: "CARRIED" | "EXPIRED" | "SKIPPED";
+  reason: string;
+}
+
+export interface YearEndReport {
+  year: number;
+  done: number;
+  skipped: number;
+  items: YearEndItem[];
+}
+
+/** Move the remaining days of ALL employees from `year` into `year + 1`. */
+export function runYearEndCarryOver(year: number): Promise<YearEndReport> {
+  return apiRequest<YearEndReport>("POST", "/api/v1/entitlements/carry-over/run", { year });
+}
+
+/** After 31 March of `year`: remove carried-over days that were not used. */
+export function runCarryOverExpiry(year: number): Promise<YearEndReport> {
+  return apiRequest<YearEndReport>("POST", "/api/v1/entitlements/carry-over/expire", { year });
 }
 
 // ===================== Blackout periods (US-E07) =====================
@@ -178,6 +210,40 @@ export interface SpecialLeave {
 
 export function grantSpecialLeave(data: SpecialLeaveInput): Promise<SpecialLeave> {
   return apiRequest<SpecialLeave>("POST", "/api/v1/special-leaves", data);
+}
+
+// ===================== Doctor's notes / eAU (US-E11) =====================
+
+export interface MedicalCertificateItem {
+  absenceRequestId: number;
+  employeeId: number;
+  absenceTypeId: number;
+  startDate: string;
+  endDate: string;
+  calendarDays: number;
+  neededAfterDays: number;
+  requestStatus: string;
+  received: boolean;
+  fileUploaded: boolean;
+  fileName: string | null;
+  confirmedByEmployeeId: number | null;
+  confirmedAt: string | null;
+  note: string | null;
+}
+
+/** Sick leave that needs a doctor's note (more than 3 calendar days by German law). */
+export function listMedicalCertificates(onlyMissing: boolean): Promise<MedicalCertificateItem[]> {
+  return apiRequest<MedicalCertificateItem[]>(
+    "GET",
+    `/api/v1/medical-certificates${onlyMissing ? "?onlyMissing=true" : ""}`,
+  );
+}
+
+/** HR Admin confirms that the eAU was received from the health insurance. */
+export function confirmMedicalCertificate(absenceRequestId: number, note: string): Promise<MedicalCertificateItem> {
+  return apiRequest<MedicalCertificateItem>("POST", `/api/v1/medical-certificates/${absenceRequestId}/confirm`, {
+    note: note.trim() || null,
+  });
 }
 
 // ===================== Helper =====================

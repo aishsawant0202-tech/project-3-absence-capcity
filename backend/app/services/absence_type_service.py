@@ -21,6 +21,7 @@ _REQUIRED_FIELDS = {
     "requires_substitute",
     "deducts_entitlement",
     "affects_capacity",
+    "hr_only",
 }
 
 

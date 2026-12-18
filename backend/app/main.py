@@ -48,3 +48,11 @@ app.include_router(entitlement_history.router)
 
 from app.routers import special_leaves
 app.include_router(special_leaves.router)
+
+# Automatic year-end carry-over and expiry, checked once a day (Member 2, US-E05)
+from app.services import year_end_job
+year_end_job.start(app)
+
+# Doctor's notes (eAU) for sick leave (Member 2, US-E11)
+from app.routers import medical_certificates
+app.include_router(medical_certificates.router)

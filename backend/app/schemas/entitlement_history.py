@@ -82,3 +82,31 @@ class CarryOverCreate(CamelModel):
             return None
         cleaned = value.strip()
         return cleaned or None
+
+
+# ===================== US-E05: year-end carry-over for everybody (German law, BUrlG section 7) =====================
+
+class YearEndRun(CamelModel):
+    """HR Admin starts the year-end job for one leave year."""
+
+    year: int = Field(ge=2000, le=2100)
+
+
+class YearEndItem(CamelModel):
+    """What happened to one entitlement."""
+
+    entitlement_id: int
+    employee_id: int
+    absence_type_id: int
+    days: float
+    status: str  # CARRIED, EXPIRED or SKIPPED
+    reason: str
+
+
+class YearEndReport(CamelModel):
+    """Result of the year-end job."""
+
+    year: int
+    done: int      # entitlements that were changed
+    skipped: int   # entitlements that were left as they are
+    items: list[YearEndItem]

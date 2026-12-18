@@ -3,7 +3,8 @@
 Who decides a PENDING request (agreed 09.12.2026, open point 4):
 - the current lead of the requester's team (teams.team_lead_employee_id, looked up at decision time,
   so after a lead change the new lead gets the open requests);
-- HR Admin when the requester leads a team themselves, has no team, or the team has no active lead.
+- HR Admin when the requester leads a team themselves, has no team, or the team has no active lead;
+- HR Admin for absence types marked hr_only, e.g. special leave (Member 2, US-E08).
 Nobody decides their own request.
 
 Capacity (Member 4) only counts APPROVED requests, so approving here is what makes an absence
@@ -81,6 +82,10 @@ def may_decide(db: Session, user: CurrentUser, request: AbsenceRequest) -> bool:
     requester = db.get(Employee, request.employee_id)
     if requester is None:
         return False
+    # Member 2 (US-E08): some types (e.g. special leave) are always decided by HR Admin.
+    absence_type = db.get(AbsenceType, request.absence_type_id)
+    if absence_type is not None and absence_type.hr_only:
+        return user.role == SystemRole.HR_ADMIN
     lead_id = _approver_lead_id(db, requester)
     if lead_id is None:
         return user.role == SystemRole.HR_ADMIN

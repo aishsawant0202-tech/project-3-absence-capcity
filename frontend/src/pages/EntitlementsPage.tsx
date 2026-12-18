@@ -202,6 +202,15 @@ export default function EntitlementsPage() {
         </form>
       )}
 
+      <div className="notice">
+        <h3>Carry-over is automatic</h3>
+        <p className="hint">
+          On 1 January, up to 5 unused days of last year move into the new year (German law, BUrlG section 7).
+          They must be taken by 31 March. On 1 April, carried-over days that were not used expire.
+          Every change is shown in the history of the entitlement (CARRY_OVER, EXPIRY).
+        </p>
+      </div>
+
       <div className="filters">
         <label>
           Employee{" "}

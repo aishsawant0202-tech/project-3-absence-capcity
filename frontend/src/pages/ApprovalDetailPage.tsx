@@ -5,6 +5,7 @@ import { ApiError } from "../api/client";
 import { formatDate } from "../api/employees";
 import { ApprovalDetail, approveRequest, getApproval, rejectRequest } from "../api/approvals";
 import type { EntitlementPeriod } from "../api/approvals";
+import DoctorNoteStatusRow from "../components/DoctorNoteStatusRow"; // Member 2: doctor's note status (US-E11)
 
 interface Props {
   onDecided: (message: string) => void; // back to the list with a success message
@@ -83,6 +84,7 @@ export default function ApprovalDetailPage({ onDecided }: Props) {
         </dd>
         <dt>Employee's comment</dt><dd>{d.employeeComment ?? "—"}</dd>
         <dt>Submitted</dt><dd>{formatDate(d.createdAt.slice(0, 10))}</dd>
+        <DoctorNoteStatusRow absenceRequestId={d.id} />
       </dl>
 
       {d.decision && (
