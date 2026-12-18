@@ -31,6 +31,9 @@ import EditTeamPage from "./pages/EditTeamPage";
 import TeamDetailsPage from "./pages/TeamDetailsPage";
 import TeamsPage from "./pages/TeamsPage";
 import AbsencesPage from "./pages/AbsencesPage";
+import TeamAbsenceCalendarPage from "./pages/TeamAbsenceCalendarPage";
+import CoverPlanningPage from "./pages/CoverPlanningPage";
+import "./pages/cover-planning.css";
 import ApprovalsPage from "./pages/ApprovalsPage";
 import ApprovalDetailPage from "./pages/ApprovalDetailPage";
 // Entitlement Management (Member 2, US-E10)
@@ -155,6 +158,17 @@ function App() {
 
         <NavLink to="/absences">Absences</NavLink>
 
+{(user.role === "HR_ADMIN" || user.role === "TEAM_LEAD") && (
+  <NavLink to="/team-absence-calendar">
+    Team Absence Calendar
+  </NavLink>
+)}
+
+{user.role === "TEAM_LEAD" && (
+  <NavLink to="/cover-planning">
+    Cover Planning
+  </NavLink>
+)}
         {canApprove && <NavLink to="/approvals">Approvals</NavLink>}
 
         <NavLink to="/notifications">Notifications{unread > 0 && <span className="badge"> {unread}</span>}</NavLink>
@@ -239,7 +253,16 @@ function App() {
            element={<AbsencesPage employeeId={user.employee_id} />}
         />
 
-
+          <Route
+  path="/team-absence-calendar"
+  element={<TeamAbsenceCalendarPage />}
+/>
+{user.role === "TEAM_LEAD" && (
+  <Route
+    path="/cover-planning"
+    element={<CoverPlanningPage user={demoUser} />}
+  />
+)}
         <Route
           path="/notifications"
           element={<NotificationsPage onChanged={() => setUnread((n) => Math.max(0, n - 1))} />}

@@ -120,6 +120,7 @@ def require_lead_of_team(
 
     return team
 
+
 def require_team_lead_or_hr(
     team_id: int,
     db: Session = Depends(get_db),

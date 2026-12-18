@@ -1,0 +1,38 @@
+/* Cover Planning page layout */
+.cover-planning-page .page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.cover-planning-page .form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  max-width: 900px;
+  margin: 1rem 0 2rem;
+}
+.cover-planning-page .form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: .4rem;
+  font-weight: 600;
+}
+.cover-planning-page .form-grid input,
+.cover-planning-page .form-grid select,
+.cover-planning-page .form-grid textarea {
+  width: 100%;
+  min-width: 0;
+}
+.cover-planning-page .full-width {
+  grid-column: 1 / -1;
+}
+@media (max-width: 640px) {
+  .cover-planning-page .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .cover-planning-page .full-width {
+    grid-column: auto;
+  }
+}

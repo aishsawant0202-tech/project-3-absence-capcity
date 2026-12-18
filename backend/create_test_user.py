@@ -19,15 +19,24 @@ try:
     username = "testuser"
     password = "TestPassword123!"
 
-    # Check whether the account already exists
     existing = db.query(UserAccount).filter_by(
         username=username
     ).first()
 
     if existing:
-        print("Test user already exists.")
+        print("Test user already exists. Resetting password...")
+
+        existing.password_hash = hash_password(password)
+        db.commit()
+
+        print("Password reset successfully.")
+        print("Username:", existing.username)
+        print("Employee ID:", existing.employee_id)
+        print("Account ID:", existing.id)
+        print("Role:", existing.system_role)
+        print("Account status:", existing.status)
+
     else:
-        # Create employee
         employee = Employee(
             first_name="Test",
             last_name="User",
@@ -41,7 +50,6 @@ try:
         db.add(employee)
         db.flush()
 
-        # Create linked user account
         account = UserAccount(
             employee_id=employee.id,
             username=username,

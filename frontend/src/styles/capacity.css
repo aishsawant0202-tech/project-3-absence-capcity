@@ -1,0 +1,94 @@
+.capacity-page { margin-top: 28px; }
+.capacity-filters { display: grid; grid-template-columns: minmax(180px, 1.5fr) repeat(2, minmax(150px, 1fr)); gap: 16px; padding: 18px; margin: 20px 0 24px; background: #f7f9fc; border: 1px solid #e5eaf2; border-radius: 12px; }
+.capacity-filters label { display: flex; flex-direction: column; gap: 7px; color: #263248; font-size: .9rem; font-weight: 600; }
+.capacity-filters select, .capacity-filters input { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #c9d2e3; border-radius: 8px; background: #fff; color: #172033; font: inherit; }
+.capacity-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 22px 0 30px; }
+.capacity-summary-card { display: flex; flex-direction: column; gap: 9px; min-width: 0; padding: 18px; border: 1px solid #e5eaf2; border-radius: 12px; background: #fff; }
+.capacity-summary-card span { color: #596579; font-size: .88rem; }
+.capacity-summary-card strong { color: #172033; font-size: 1.55rem; }
+.capacity-summary-card small { color: #778196; line-height: 1.4; }
+.capacity-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 26px 0 12px; }
+.capacity-section-heading h3 { margin: 0; }
+.capacity-section-heading span, .capacity-footnote { color: #68758a; font-size: .88rem; }
+.capacity-footnote { margin-top: 12px; }
+@media (max-width: 800px) { .capacity-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .capacity-filters { grid-template-columns: 1fr; } .capacity-summary-grid { grid-template-columns: 1fr 1fr; } .capacity-section-heading { align-items: flex-start; flex-direction: column; } }
+
+/* Critical period identification */
+
+.critical-period-list {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.critical-period-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid #f0c7c7;
+  border-left: 4px solid #c74747;
+  border-radius: 10px;
+  background: #fffafa;
+}
+
+.critical-period-date {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.critical-period-status {
+  width: fit-content;
+  padding: 4px 9px;
+  border-radius: 20px;
+  background: #fce8e8;
+  color: #a52e2e;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.critical-period-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  color: #596579;
+  font-size: 0.88rem;
+}
+
+.critical-period-details strong {
+  color: #172033;
+}
+
+.critical-period-empty {
+  padding: 18px;
+  margin-bottom: 24px;
+  border: 1px solid #cfe5d5;
+  border-radius: 10px;
+  background: #f3faf5;
+  color: #28643b;
+}
+
+.capacity-critical-row {
+  background: #fff8f8;
+}
+
+.capacity-critical-row td:last-child {
+  color: #a52e2e;
+  font-weight: 600;
+}
+
+@media (max-width: 650px) {
+  .critical-period-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .critical-period-details {
+    flex-direction: column;
+    gap: 7px;
+  }
+}
