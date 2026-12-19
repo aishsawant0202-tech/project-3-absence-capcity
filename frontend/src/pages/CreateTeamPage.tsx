@@ -10,7 +10,7 @@ interface Props {
 
 export default function CreateTeamPage({ canCreate, onCreated, onCancel }: Props) {
   return (
-    <section>
+    <section className="create-team-page">
       <h2>Create a team</h2>
       {!canCreate && (
         <p className="notice">Only Team Leads can create teams. Switch the demo login role to TEAM_LEAD.</p>

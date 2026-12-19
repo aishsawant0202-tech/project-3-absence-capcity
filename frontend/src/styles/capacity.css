@@ -1,94 +1,395 @@
-.capacity-page { margin-top: 28px; }
-.capacity-filters { display: grid; grid-template-columns: minmax(180px, 1.5fr) repeat(2, minmax(150px, 1fr)); gap: 16px; padding: 18px; margin: 20px 0 24px; background: #f7f9fc; border: 1px solid #e5eaf2; border-radius: 12px; }
-.capacity-filters label { display: flex; flex-direction: column; gap: 7px; color: #263248; font-size: .9rem; font-weight: 600; }
-.capacity-filters select, .capacity-filters input { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #c9d2e3; border-radius: 8px; background: #fff; color: #172033; font: inherit; }
-.capacity-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 22px 0 30px; }
-.capacity-summary-card { display: flex; flex-direction: column; gap: 9px; min-width: 0; padding: 18px; border: 1px solid #e5eaf2; border-radius: 12px; background: #fff; }
-.capacity-summary-card span { color: #596579; font-size: .88rem; }
-.capacity-summary-card strong { color: #172033; font-size: 1.55rem; }
-.capacity-summary-card small { color: #778196; line-height: 1.4; }
-.capacity-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 26px 0 12px; }
-.capacity-section-heading h3 { margin: 0; }
-.capacity-section-heading span, .capacity-footnote { color: #68758a; font-size: .88rem; }
-.capacity-footnote { margin-top: 12px; }
-@media (max-width: 800px) { .capacity-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .capacity-filters { grid-template-columns: 1fr; } .capacity-summary-grid { grid-template-columns: 1fr 1fr; } .capacity-section-heading { align-items: flex-start; flex-direction: column; } }
 
-/* Critical period identification */
+/* =========================================
+   CAPACITY OVERVIEW — DASHBOARD
+========================================= */
 
-.critical-period-list {
-  display: grid;
-  gap: 12px;
-  margin-bottom: 24px;
+.capacity-page {
+  display: flex;
+  flex-direction: column;
+  gap: 25px;
+  animation: sectionEnter 0.55s ease both;
 }
 
-.critical-period-card {
+/* Page heading */
+
+.capacity-page .page-head {
+  position: relative;
+  overflow: hidden;
+  padding: 30px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 23px;
+  background:
+    radial-gradient(circle at 88% 20%, rgba(129, 140, 248, 0.25), transparent 28%),
+    linear-gradient(120deg, #172554, #263b70 58%, #31558a);
+  box-shadow: 0 14px 35px rgba(30, 58, 138, 0.13);
+}
+
+.capacity-page .page-head h2 {
+  margin: 0 0 10px;
+  color: #fff;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 800;
+}
+
+.capacity-page .page-head .intro {
+  max-width: 650px;
+  margin: 0;
+  color: #dce6ff;
+  font-size: 0.94rem;
+  line-height: 1.7;
+}
+
+/* Filters */
+
+.capacity-page .capacity-filters {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.5fr) repeat(2, minmax(170px, 1fr));
+  gap: 17px;
+  padding: 23px;
+  border: 1px solid #e3e9f3;
+  border-radius: 19px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(31, 48, 82, 0.045);
+}
+
+.capacity-page .capacity-filters label {
+  display: grid;
+  gap: 9px;
+  color: #53627c;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.capacity-page .capacity-filters select,
+.capacity-page .capacity-filters input {
+  width: 100%;
+  min-height: 45px;
+  padding: 10px 13px;
+  border: 1px solid #dce3ee;
+  border-radius: 11px;
+  background: #fbfcff;
+  color: #25334e;
+  font: inherit;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.capacity-page .capacity-filters select:focus,
+.capacity-page .capacity-filters input:focus {
+  outline: none;
+  border-color: #7186e8;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+}
+
+/* Capacity summary metrics */
+
+.capacity-page .capacity-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.capacity-page .capacity-summary-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 145px;
+  padding: 21px;
+  border: 1px solid #e3e9f3;
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(99, 102, 241, 0.08), transparent 38%),
+    #fff;
+  box-shadow: 0 7px 21px rgba(31, 48, 82, 0.045);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.capacity-page .capacity-summary-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 13px 26px rgba(31, 48, 82, 0.09);
+}
+
+.capacity-page .capacity-summary-card span {
+  margin-bottom: 15px;
+  color: #75829a;
+  font-size: 0.83rem;
+  font-weight: 650;
+}
+
+.capacity-page .capacity-summary-card strong {
+  color: #293f7a;
+  font-size: clamp(1.4rem, 2vw, 1.85rem);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+
+.capacity-page .capacity-summary-card small {
+  margin-top: 8px;
+  color: #98a2b3;
+  font-size: 0.77rem;
+}
+
+/* Section headings */
+
+.capacity-page .capacity-section-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding: 16px 18px;
-  border: 1px solid #f0c7c7;
-  border-left: 4px solid #c74747;
-  border-radius: 10px;
-  background: #fffafa;
+  gap: 15px;
+  margin: 9px 0 -9px;
 }
 
-.critical-period-date {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
+.capacity-page .capacity-section-heading h3 {
+  position: relative;
+  margin: 0;
+  padding-left: 13px;
+  color: #25365d;
+  font-size: 1.13rem;
+  font-weight: 800;
 }
 
-.critical-period-status {
-  width: fit-content;
-  padding: 4px 9px;
-  border-radius: 20px;
-  background: #fce8e8;
-  color: #a52e2e;
-  font-size: 0.78rem;
+.capacity-page .capacity-section-heading h3::before {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: 4px;
+  border-radius: 5px;
+  background: #647ce0;
+  content: "";
+}
+
+.capacity-page .capacity-section-heading > span {
+  color: #8792a6;
+  font-size: 0.82rem;
   font-weight: 600;
 }
 
-.critical-period-details {
+/* Critical periods */
+
+.capacity-page .critical-period-list {
+  display: grid;
+  gap: 13px;
+}
+
+.capacity-page .critical-period-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 19px 22px;
+  border: 1px solid #fecaca;
+  border-left: 5px solid #e36a6a;
+  border-radius: 15px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(248, 113, 113, 0.09), transparent 35%),
+    #fff;
+  box-shadow: 0 6px 18px rgba(153, 27, 27, 0.035);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.capacity-page .critical-period-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 23px rgba(153, 27, 27, 0.075);
+}
+
+.capacity-page .critical-period-date {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.capacity-page .critical-period-date > strong {
+  color: #293650;
+  font-size: 0.96rem;
+}
+
+.capacity-page .critical-period-status {
+  width: fit-content;
+  padding: 5px 9px;
+  border-radius: 20px;
+  background: #fee2e2;
+  color: #a32929;
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+.capacity-page .critical-period-details {
   display: flex;
   flex-wrap: wrap;
-  gap: 18px;
-  color: #596579;
-  font-size: 0.88rem;
+  justify-content: flex-end;
+  gap: 12px 23px;
 }
 
-.critical-period-details strong {
-  color: #172033;
+.capacity-page .critical-period-details span {
+  color: #758198;
+  font-size: 0.82rem;
 }
 
-.critical-period-empty {
-  padding: 18px;
-  margin-bottom: 24px;
-  border: 1px solid #cfe5d5;
-  border-radius: 10px;
-  background: #f3faf5;
-  color: #28643b;
+.capacity-page .critical-period-details strong {
+  color: #34425d;
 }
 
-.capacity-critical-row {
+.capacity-page .critical-period-details span:last-child strong {
+  color: #c24141;
+}
+
+.capacity-page .critical-period-empty {
+  padding: 23px;
+  border: 1px solid #bbf7d0;
+  border-radius: 15px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+
+/* Daily capacity table */
+
+.capacity-page .table-scroll {
+  overflow-x: auto;
+  border: 1px solid #e3e9f3;
+  border-radius: 17px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(31, 48, 82, 0.05);
+}
+
+.capacity-page .data-table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+
+.capacity-page .data-table th {
+  padding: 15px 17px;
+  background: #f3f6fc;
+  color: #596982;
+  font-size: 0.77rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.capacity-page .data-table td {
+  padding: 14px 17px;
+  border-top: 1px solid #edf1f7;
+  color: #42516a;
+  font-size: 0.87rem;
+}
+
+.capacity-page .data-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.capacity-page .data-table tbody tr {
+  transition: background 0.2s ease;
+}
+
+.capacity-page .data-table tbody tr:hover {
+  background: #f8faff;
+}
+
+.capacity-page .data-table .capacity-critical-row {
   background: #fff8f8;
 }
 
-.capacity-critical-row td:last-child {
-  color: #a52e2e;
-  font-weight: 600;
+.capacity-page .data-table .capacity-critical-row:hover {
+  background: #fff0f0;
 }
 
-@media (max-width: 650px) {
-  .critical-period-card {
+.capacity-page .data-table .badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 20px;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 0.73rem;
+  font-weight: 750;
+}
+
+.capacity-page .data-table .badge-inactive {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+/* Supporting messages */
+
+.capacity-page .capacity-footnote {
+  margin: -7px 0 0;
+  padding: 15px 18px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #77849a;
+  font-size: 0.81rem;
+  line-height: 1.65;
+}
+
+.capacity-page .form-error,
+.capacity-page .notice {
+  padding: 14px 17px;
+  border-radius: 12px;
+}
+
+/* Responsive */
+
+@media (max-width: 1050px) {
+  .capacity-page .capacity-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .capacity-page .capacity-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .capacity-page .capacity-filters label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 700px) {
+  .capacity-page .page-head {
+    padding: 22px;
+  }
+
+  .capacity-page .capacity-filters {
+    grid-template-columns: 1fr;
+    padding: 18px;
+  }
+
+  .capacity-page .capacity-filters label:first-child {
+    grid-column: auto;
+  }
+
+  .capacity-page .capacity-summary-grid {
+    gap: 10px;
+  }
+
+  .capacity-page .capacity-summary-card {
+    min-height: 125px;
+    padding: 15px;
+  }
+
+  .capacity-page .critical-period-card {
     align-items: flex-start;
     flex-direction: column;
   }
 
-  .critical-period-details {
+  .capacity-page .critical-period-details {
+    justify-content: flex-start;
+  }
+
+  .capacity-page .capacity-section-heading {
+    align-items: flex-start;
     flex-direction: column;
-    gap: 7px;
+  }
+}
+
+@media (max-width: 430px) {
+  .capacity-page .capacity-summary-grid {
+    grid-template-columns: 1fr;
   }
 }

@@ -50,11 +50,32 @@ export default function MyProfilePage() {
     );
   }
 
-  return (
-    <section>
-      <h2>My profile</h2>
-      <p className="hint">{fullName(me)}</p>
-      <EmployeeCard employee={me} teamName={teamName} />
-    </section>
-  );
+  
+return (
+  <section className="my-profile-page">
+    <div className="profile-hero">
+      <div className="profile-avatar">
+        {me.firstName?.charAt(0)}{me.lastName?.charAt(0)}
+      </div>
+      <div className="profile-hero-info">
+        <p className="eyebrow">MY WORKSPACE</p>
+        <h2>{fullName(me)}</h2>
+        <p>{me.jobTitle || "Employee"}</p>
+        <span className={`badge ${me.status === "ACTIVE" ? "" : "badge-inactive"}`}>
+          {me.status}
+        </span>
+      </div>
+    </div>
+
+    <div className="profile-section-heading">
+      <div>
+        <h3>Employment information</h3>
+        <p>Your current employee profile and work details.</p>
+      </div>
+    </div>
+
+    <EmployeeCard employee={me} teamName={teamName} />
+  </section>
+);
+
 }

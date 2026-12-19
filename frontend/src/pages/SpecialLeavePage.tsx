@@ -52,7 +52,7 @@ export default function SpecialLeavePage() {
   }
 
   return (
-    <section>
+    <section className="special-leave-page">
       <div className="page-head">
         <h2>Special leave</h2>
       </div>

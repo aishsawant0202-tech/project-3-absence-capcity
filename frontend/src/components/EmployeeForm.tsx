@@ -149,7 +149,7 @@ export default function EmployeeForm({ initial, canSubmit, onSubmit, onCancel }:
     <>
       {formError && <p className="form-error" role="alert">{formError}</p>}
 
-      <form onSubmit={handleSubmit} noValidate>
+      <form className="employee-form" onSubmit={handleSubmit} noValidate>
         <div className="form-row">
           {textField("firstName", "First name *", firstName, setFirstName)}
           {textField("lastName", "Last name *", lastName, setLastName)}

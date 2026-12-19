@@ -104,9 +104,13 @@ def _get_request(db: Session, request_id: int, lock: bool = False) -> AbsenceReq
 
 def _decision_of(db: Session, request_id: int) -> AbsenceApproval | None:
     return db.scalars(
-        select(AbsenceApproval).where(AbsenceApproval.absence_request_id == request_id)
+        select(AbsenceApproval)
+        .where(AbsenceApproval.absence_request_id == request_id)
+        .order_by(
+            AbsenceApproval.decided_at.desc(),
+            AbsenceApproval.id.desc(),
+        )
     ).first()
-
 
 def _pending_item(db: Session, request: AbsenceRequest) -> dict:
     requester = db.get(Employee, request.employee_id)

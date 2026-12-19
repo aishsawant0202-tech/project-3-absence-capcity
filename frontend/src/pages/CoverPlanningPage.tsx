@@ -125,7 +125,14 @@ export default function CoverPlanningPage({ user }: Props) {
   }
 
   if (user.role !== "TEAM_LEAD") {
-    return <section><h2>Cover Planning</h2><p className="hint">Cover plans can only be managed by the Team Lead of the team.</p></section>;
+    return (
+  <section className="cover-planning-page">
+    <div className="page-head">
+      <h2>Cover Planning</h2>
+    </div>
+    <p className="hint">Cover plans can only be managed by the Team Lead of the team.</p>
+  </section>
+   );
   }
 
   return (

@@ -55,7 +55,7 @@ export default function ChangePasswordPage({
 
   return (
     <main className="login-container">
-      <section className="login-card">
+      <section className="login-card change-password-card">
         <p className="eyebrow">PROJECT 3</p>
         <h1>Absence &amp; Capacity</h1>
         <h2>Change your password</h2>

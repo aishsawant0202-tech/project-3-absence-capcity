@@ -197,14 +197,16 @@ def revert_approved_absence(
     start_date: date,
     end_date: date,
 ) -> None:
-    """Give the days back when an approved request is cancelled.
+    """Give the days back when an approved request is cancelled or amended.
 
-    Does not commit: the caller commits together with the cancellation.
+    Does not commit: the caller commits together with the cancellation or amendment.
     """
     absence_type = db.get(AbsenceType, absence_type_id)
     if absence_type is None or not absence_type.deducts_entitlement:
         return
     for year, days in working_days_by_year(start_date, end_date).items():
-        entitlement = _get_entitlement(db, employee_id, absence_type_id, year)
+        entitlement = _get_entitlement(
+            db, employee_id, absence_type_id, year, lock=True
+        )
         if entitlement is not None:
             entitlement.used_amount = max(Decimal(0), entitlement.used_amount - days)

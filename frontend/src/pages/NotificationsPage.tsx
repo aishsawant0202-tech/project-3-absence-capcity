@@ -39,10 +39,10 @@ export default function NotificationsPage({ onChanged }: Props) {
     }
   }
 
-  if (loading) return <section><h2>Notifications</h2><p className="hint" role="status">Loading notifications…</p></section>;
+  if (loading) return <section className="notifications-page"><h2>Notifications</h2><p className="hint" role="status">Loading notifications…</p></section>;
   if (error && items.length === 0) {
     return (
-      <section>
+      <section className="notifications-page">
         <h2>Notifications</h2>
         <div className="form-error" role="alert">{error} <button onClick={load}>Retry</button></div>
       </section>
@@ -50,7 +50,7 @@ export default function NotificationsPage({ onChanged }: Props) {
   }
 
   return (
-    <section>
+    <section className="notifications-page">
       <h2>Notifications</h2>
       {error && <div className="form-error" role="alert">{error}</div>}
       {items.length === 0 ? (

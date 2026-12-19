@@ -58,7 +58,7 @@ export default function EditTeamPage({ user }: Props) {
   }
 
   return (
-    <section>
+    <section className="edit-team-page">
       {back}
       <h2>Edit team</h2>
       <TeamForm

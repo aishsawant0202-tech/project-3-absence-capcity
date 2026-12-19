@@ -91,7 +91,7 @@ export default function EmployeeDetailsPage({ user }: Props) {
   }
 
   return (
-    <section>
+    <section className="employee-details-page">
       {back}
       <div className="page-head">
         <h2>{fullName(employee)}</h2>

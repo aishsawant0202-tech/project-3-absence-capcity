@@ -13,7 +13,7 @@ export default function CreateEmployeePage({ user }: Props) {
   const isHr = user.role === "HR_ADMIN";
 
   return (
-    <section>
+    <section className="create-employee-page">
       <Link to="/employees" className="back">← Back to employees</Link>
       <h2>Add employee</h2>
       {!isHr && (

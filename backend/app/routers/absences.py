@@ -86,12 +86,12 @@ def get_my_absence(
     )
 
 
-# ===================== US-04: update pending request =====================
+# ===================== US-04:  amend pending or approved request =====================
 
 @router.patch(
     "/{absence_request_id}",
     response_model=AbsenceRequestRead,
-    summary="Update my pending absence request",
+    summary="Amend my pending or approved absence request",
     responses={
         400: {"model": ErrorResponse, "description": "VALIDATION_ERROR: request cannot be updated or data is invalid"},
         401: {"model": ErrorResponse, "description": "UNAUTHENTICATED: not logged in"},
@@ -109,15 +109,15 @@ def update_my_absence(
     )
 
 
-# ===================== US-05: cancel pending request =====================
+# ===================== US-05: cancel pending or approved request =====================
 
 @router.delete(
     "/{absence_request_id}",
     response_model=AbsenceRequestRead,
-    summary="Cancel my pending absence request",
+    summary="Cancel my pending or approved absence request",
     description="Soft cancellation: the request remains in the database with CANCELLED status.",
     responses={
-        400: {"model": ErrorResponse, "description": "VALIDATION_ERROR: only pending requests can be cancelled"},
+        400: {"model": ErrorResponse, "description": "VALIDATION_ERROR: only pending or approved requests can be cancelled"},
         401: {"model": ErrorResponse, "description": "UNAUTHENTICATED: not logged in"},
         404: {"model": ErrorResponse, "description": "NOT_FOUND: request not found"},
     },

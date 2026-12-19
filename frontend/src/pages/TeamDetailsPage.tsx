@@ -121,7 +121,7 @@ export default function TeamDetailsPage({ user }: Props) {
   }
 
   return (
-    <section>
+    <section className="team-details-page">
       {back}
       <div className="page-head">
         <h2>{team.name}</h2>

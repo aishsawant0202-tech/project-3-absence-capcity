@@ -68,7 +68,7 @@ export default function EditEmployeePage({ user }: Props) {
   }
 
   return (
-    <section>
+    <section className="edit-employee-page">
       {back}
       <h2>Edit {fullName(employee)}</h2>
       <EmployeeForm

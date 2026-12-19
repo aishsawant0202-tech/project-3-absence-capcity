@@ -91,7 +91,7 @@ export default function BlackoutPeriodsPage() {
   }
 
   return (
-    <section>
+    <section className="blackout-periods-page">
       <div className="page-head">
         <h2>Blackout periods</h2>
         {editingId === null && <button className="primary" onClick={openNew}>+ Add blackout period</button>}

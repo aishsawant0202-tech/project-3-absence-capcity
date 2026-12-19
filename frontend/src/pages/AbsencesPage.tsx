@@ -15,6 +15,10 @@ import type { Employee } from "../api/employees";
 import { listApprovalHistory } from "../api/approvals";
 import type { ApprovalHistoryItem } from "../api/approvals";
 import MyDoctorNotes from "../components/MyDoctorNotes"; // Member 2: upload doctor's notes (US-E11)
+import {
+  getEmployeeEntitlements,
+} from "../api/entitlementAdmin";
+import type { Entitlement } from "../api/entitlementAdmin";
 
 interface AbsencesPageProps {
   employeeId: number;
@@ -48,6 +52,9 @@ export default function AbsencesPage({ employeeId }: AbsencesPageProps) {
   );
   const [isUpdating, setIsUpdating] = useState(false);
   const [isCancelling, setIsCancelling] = useState<number | null>(null);
+  const [entitlements, setEntitlements] = useState<Entitlement[]>([]);
+  const [entitlementsLoading, setEntitlementsLoading] = useState(true);
+  const [entitlementsError, setEntitlementsError] = useState("");
 
   // Load absence requests, absence types, and employee information.
   const load = useCallback(async () => {
@@ -91,6 +98,27 @@ export default function AbsencesPage({ employeeId }: AbsencesPageProps) {
     setLoading(false);
   }
 }, [employeeId]);
+
+const loadEntitlements = useCallback(async () => {
+  setEntitlementsLoading(true);
+  setEntitlementsError("");
+
+  try {
+    const data = await getEmployeeEntitlements(employeeId);
+    setEntitlements(data);
+  } catch (err) {
+    setEntitlementsError(
+      err instanceof ApiError
+        ? err.message
+        : "Could not load your leave entitlements.",
+    );
+  } finally {
+    setEntitlementsLoading(false);
+  }
+}, [employeeId]);
+
+
+
 
  const eligibleSubstitutes = employees.filter(
   (employee) =>
@@ -216,13 +244,16 @@ const handleEditClick = (request: AbsenceRequest) => {
 });
 
       setFormSuccess(
-        "Your absence request was updated successfully."
+        "Your absence request was updated successfully. If it was previously approved, it has returned to pending status and requires fresh approval."
       );
 
       resetForm();
       setShowCreateForm(false);
 
-      await load();
+      await Promise.all([
+      load(),
+      loadEntitlements(),
+      ]);
     } catch (err) {
       setFormError(
         err instanceof ApiError
@@ -254,7 +285,11 @@ const handleEditClick = (request: AbsenceRequest) => {
         "Your absence request was cancelled successfully."
       );
 
-      await load();
+    
+      await Promise.all([
+        load(),
+        loadEntitlements(),
+      ]);
     } catch (err) {
       setFormError(
         err instanceof ApiError
@@ -269,6 +304,36 @@ const handleEditClick = (request: AbsenceRequest) => {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+  void loadEntitlements();
+}, [loadEntitlements]);
+
+// Entitlement dashboard calculations
+const totalAllocated = entitlements.reduce(
+  (sum, item) =>
+    sum + item.allocatedAmount + item.carriedOverAmount,
+  0
+);
+
+const totalUsed = entitlements.reduce(
+  (sum, item) => sum + item.usedAmount,
+  0
+);
+
+const totalRemaining = entitlements.reduce(
+  (sum, item) => sum + item.remainingAmount,
+  0
+);
+
+const totalPending = requests.filter(
+  (request) => request.status === "PENDING"
+).length;
+
+const usagePercentage =
+  totalAllocated > 0
+    ? Math.min((totalUsed / totalAllocated) * 100, 100)
+    : 0;
 
   // Loading state.
   if (loading) {
@@ -304,6 +369,94 @@ const handleEditClick = (request: AbsenceRequest) => {
 
   return (
     <section className="absences-page">
+{/* Leave Entitlement Dashboard */}
+<div className="entitlement-dashboard">
+  <div className="dashboard-heading">
+    <h2>My Leave Overview</h2>
+    <p>Track your leave balance and usage.</p>
+  </div>
+
+  <div className="entitlement-summary-grid">
+    <div className="summary-card">
+      <span>Total Entitlement</span>
+     <strong>{totalAllocated.toFixed(1)}</strong>
+    </div>
+
+    <div className="summary-card">
+      <span>Used Leave</span>
+      <strong>{totalUsed}</strong>
+    </div>
+
+    <div className="summary-card">
+      <span>Remaining Leave</span>
+      <strong>{totalRemaining}</strong>
+    </div>
+
+    <div className="summary-card">
+      <span>Pending Requests</span>
+      <strong>{totalPending}</strong>
+    </div>
+  </div>
+
+  <div className="entitlement-usage">
+    <div className="usage-label">
+      <span>Leave Utilisation</span>
+      <strong>{usagePercentage.toFixed(1)}%</strong>
+    </div>
+
+    <div className="usage-track">
+      <div
+        className="usage-fill"
+        style={{ width: `${usagePercentage}%` }}
+      />
+    </div>
+  </div>
+
+  <div className="entitlement-breakdown">
+    <h3>Entitlement Breakdown</h3>
+
+    {entitlementsLoading ? (
+      <p>Loading entitlements...</p>
+    ) : entitlementsError ? (
+      <p className="error-message">{entitlementsError}</p>
+    ) : entitlements.length === 0 ? (
+      <p>No leave entitlements found.</p>
+    ) : (
+      <div className="entitlements-grid">
+        {entitlements.map((entitlement) => {
+          const absenceTypeName =
+            absenceTypes.find(
+              (type) => type.id === entitlement.absenceTypeId
+            )?.name ?? `Absence type ${entitlement.absenceTypeId}`;
+
+          return (
+            <div className="entitlement-card" key={entitlement.id}>
+              <h4>{absenceTypeName}</h4>
+              <p>Leave year: {entitlement.leavePeriod}</p>
+
+              <div className="entitlement-details">
+                <p>
+                  <span>Allocated:</span> {entitlement.allocatedAmount}
+                </p>
+                <p>
+                  <span>Carried over:</span> {entitlement.carriedOverAmount}
+                </p>
+                <p>
+                  <span>Used:</span> {entitlement.usedAmount}
+                </p>
+                <p>
+                  <strong>Remaining:</strong>{" "}
+                  <strong>{entitlement.remainingAmount}</strong>
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    )}
+  </div>
+</div>
+
       {/* Page heading */}
       <div className="absences-heading">
         <div>
@@ -332,7 +485,6 @@ const handleEditClick = (request: AbsenceRequest) => {
             : "+ New absence request"}
         </button>
       </div>
-
       {/* Create or edit form */}
       {showCreateForm && (
         <form
@@ -538,36 +690,33 @@ const handleEditClick = (request: AbsenceRequest) => {
                     </td>
 
                     <td>
-                      {request.status === "PENDING" ? (
-                        <div className="request-actions">
+                      
+                      {request.status === "PENDING" ||
+                      request.status === "APPROVED" ? (
+                      <div className="request-actions">
                           <button
-                            type="button"
-                            className="secondary"
-                            onClick={() =>
-                              handleEditClick(request)
-                            }
-                          >
-                            Edit
+                          type="button"
+                          className="secondary"
+                          onClick={() => handleEditClick(request)}
+                       >
+                        {request.status === "APPROVED" ? "Amend" : "Edit"}
                           </button>
 
-                          <button
-                            type="button"
-                            className="danger"
-                            onClick={() =>
-                              handleCancelAbsence(request.id)
-                            }
-                            disabled={
-                              isCancelling === request.id
-                            }
-                          >
-                            {isCancelling === request.id
-                              ? "Cancelling..."
-                              : "Cancel"}
-                          </button>
-                        </div>
-                      ) : (
+                         <button
+                         type="button"
+                        className="danger"
+                        onClick={() => handleCancelAbsence(request.id)}
+                        disabled={isCancelling === request.id}
+                        >
+                        {isCancelling === request.id
+                          ? "Cancelling..."
+                          : "Cancel"}
+                      </button>
+                    </div>
+                  ) : (
                         <span className="hint">—</span>
                       )}
+
                     </td>
                   </tr>
                 );

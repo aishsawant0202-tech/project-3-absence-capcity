@@ -86,7 +86,7 @@ export default function TeamForm({ initial, canSubmit, onSubmit, onCancel }: Pro
     <>
       {formError && <p className="form-error" role="alert">{formError}</p>}
 
-      <form onSubmit={handleSubmit} noValidate>
+      <form className="team-form" onSubmit={handleSubmit} noValidate>
         <div className="field">
           <label htmlFor="team-name">Team name *</label>
           <input

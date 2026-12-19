@@ -157,7 +157,7 @@ export default function EntitlementsPage() {
   }
 
   return (
-    <section>
+    <section className="entitlements-page">
       <div className="page-head">
         <h2>Entitlements</h2>
         {!showAdd && (

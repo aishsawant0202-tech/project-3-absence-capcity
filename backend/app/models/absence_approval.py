@@ -1,8 +1,4 @@
-"""Team Lead / HR Admin decision on an absence request (Member 3 – Approval Management).
-
-One row per decided request: the unique constraint on absence_request_id makes a second or
-conflicting decision impossible, even when two decisions arrive at the same time.
-"""
+"""Team Lead / HR Admin decision on an absence request (Member 3 – Approval Management)."""
 
 from datetime import datetime
 from enum import Enum as PyEnum
@@ -14,7 +10,6 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     Text,
-    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -31,8 +26,6 @@ class AbsenceApproval(Base):
     __tablename__ = "absence_approvals"
 
     __table_args__ = (
-        UniqueConstraint("absence_request_id", name="uq_absence_approvals_request"),
-        # Open point 3 (agreed): a rejection always has a reason
         CheckConstraint(
             "decision <> 'REJECTED' OR rejection_reason IS NOT NULL",
             name="ck_absence_approvals_rejection_reason",
@@ -46,7 +39,6 @@ class AbsenceApproval(Base):
         nullable=False,
     )
 
-    # Who decided: the requester's team lead, or HR Admin (requests of team leads, open point 4)
     approver_employee_id: Mapped[int] = mapped_column(
         ForeignKey("employees.id", ondelete="RESTRICT"),
         nullable=False,
@@ -61,11 +53,11 @@ class AbsenceApproval(Base):
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     approver_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # AP-04: substitute before the review and the one finally decided (may be changed by the approver)
     previous_substitute_employee_id: Mapped[int | None] = mapped_column(
         ForeignKey("employees.id", ondelete="RESTRICT"),
         nullable=True,
     )
+
     final_substitute_employee_id: Mapped[int | None] = mapped_column(
         ForeignKey("employees.id", ondelete="RESTRICT"),
         nullable=True,

@@ -104,7 +104,7 @@ export default function AbsenceTypesPage() {
   const yesNo = (value: boolean) => (value ? "Yes" : "No");
 
   return (
-    <section>
+    <section className="absence-types-page">
       <div className="page-head">
         <h2>Absence types</h2>
         {editingId === null && <button className="primary" onClick={openNew}>+ Add absence type</button>}

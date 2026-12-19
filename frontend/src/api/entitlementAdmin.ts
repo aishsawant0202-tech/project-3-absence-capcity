@@ -89,6 +89,28 @@ export function listEntitlements(filters: { employeeId?: number; leavePeriod?: n
   return apiRequest<Entitlement[]>("GET", `/api/v1/entitlements${query ? `?${query}` : ""}`);
 }
 
+/**
+ * Get entitlement balances for one employee.
+ * Backend allows HR Admin or the employee themself.
+ */
+export function getEmployeeEntitlements(
+  employeeId: number,
+  leavePeriod?: number,
+): Promise<Entitlement[]> {
+  const params = new URLSearchParams();
+
+  if (leavePeriod !== undefined) {
+    params.set("leavePeriod", String(leavePeriod));
+  }
+
+  const query = params.toString();
+
+  return apiRequest<Entitlement[]>(
+    "GET",
+    `/api/v1/entitlements/employee/${employeeId}${query ? `?${query}` : ""}`,
+  );
+}
+
 /** US-E02: allocate leave. */
 export function createEntitlement(data: EntitlementInput): Promise<Entitlement> {
   return apiRequest<Entitlement>("POST", "/api/v1/entitlements", data);

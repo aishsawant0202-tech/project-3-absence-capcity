@@ -9,7 +9,10 @@ from app.models import (
     EmployeeStatus,
 )
 from app.schemas.absence import AbsenceRequestCreate, AbsenceRequestUpdate
-from app.services.absence_validation_service import validate_absence
+from app.services.absence_validation_service import (
+    revert_approved_absence,
+    validate_absence,
+)
 
 
 def check_absence_overlap(
@@ -72,10 +75,6 @@ def create_absence_request(
             "Selected absence type does not exist or is inactive.",
         )
 
-    # 3. Member 2: the employee does not have to choose a substitute any more.
-    #    If the type needs one, the Team Lead sets it when approving (approval_service).
-
-    
 
     # 4. Validate the selected substitute, if provided.
     if data.substitute_employee_id is not None:
@@ -130,7 +129,7 @@ def create_absence_request(
         status=AbsenceRequestStatus.PENDING,
     )
 
-    # 6. Save the request.
+    # 8. Save the request.
     db.add(absence_request)
     db.commit()
     db.refresh(absence_request)
@@ -173,13 +172,14 @@ def get_absence_request(
 
     return absence_request
 
+
 def update_absence_request(
     db: Session,
     employee_id: int,
     absence_request_id: int,
     data: AbsenceRequestUpdate,
 ) -> AbsenceRequest:
-    """Update an employee's pending absence request."""
+    """Update a pending request or amend an approved request."""
 
     absence_request = get_absence_request(
         db,
@@ -188,7 +188,7 @@ def update_absence_request(
     )
 
     requesting_employee = db.get(Employee, employee_id)
-    
+
     if requesting_employee is None or requesting_employee.status != EmployeeStatus.ACTIVE:
         raise ApiError(
             404,
@@ -196,13 +196,20 @@ def update_absence_request(
             "Active employee not found.",
         )
 
-    # Only pending requests can be updated.
-    if absence_request.status != AbsenceRequestStatus.PENDING:
+    # Pending and approved requests can be amended.
+    if absence_request.status not in (
+        AbsenceRequestStatus.PENDING,
+        AbsenceRequestStatus.APPROVED,
+    ):
         raise ApiError(
             400,
             VALIDATION_ERROR,
-            "Only pending absence requests can be updated.",
+            "Only pending or approved absence requests can be updated.",
         )
+
+    was_approved = (
+        absence_request.status == AbsenceRequestStatus.APPROVED
+    )
 
     # Get only the fields supplied by the employee.
     update_data = data.model_dump(exclude_unset=True)
@@ -222,14 +229,11 @@ def update_absence_request(
             "Selected absence type does not exist or is inactive.",
         )
 
-    
     # Determine the final substitute.
     substitute_employee_id = update_data.get(
         "substitute_employee_id",
         absence_request.substitute_employee_id,
     )
-
-    # Member 2: substitute is optional for the employee; the Team Lead sets it when approving.
 
     if substitute_employee_id is not None:
         if substitute_employee_id == employee_id:
@@ -255,7 +259,7 @@ def update_absence_request(
                 "Substitute employee must belong to the same team.",
             )
 
-    # Validate the final date range, including unchanged dates.
+    # Determine the final date range.
     final_start_date = update_data.get(
         "start_date",
         absence_request.start_date,
@@ -273,7 +277,7 @@ def update_absence_request(
             "End date must not be before start date.",
         )
 
-    # Prevent overlapping requests, excluding the current request.
+    # Prevent overlaps, excluding the current request.
     check_absence_overlap(
         db=db,
         employee_id=employee_id,
@@ -282,24 +286,60 @@ def update_absence_request(
         exclude_request_id=absence_request_id,
     )
 
+    if was_approved:
+        try:
+            # Restore entitlement deducted for the original approved dates.
+            revert_approved_absence(
+                db=db,
+                employee_id=employee_id,
+                absence_type_id=absence_request.absence_type_id,
+                start_date=absence_request.start_date,
+                end_date=absence_request.end_date,
+            )
 
-    # Validate the final request, including unchanged fields.
-    validate_absence(
-        db=db,
-        employee_id=employee_id,
-        absence_type_id=absence_type_id,
-        start_date=final_start_date,
-        end_date=final_end_date,
-    )
+            # Validate the amended request using the restored entitlement.
+            validate_absence(
+                db=db,
+                employee_id=employee_id,
+                absence_type_id=absence_type_id,
+                start_date=final_start_date,
+                end_date=final_end_date,
+                lock_entitlements=True,
+            )
 
-    # Apply the supplied changes.
+        except Exception:
+            # Keep the original approved request and its entitlement deduction.
+            db.rollback()
+            raise
+
+    else:
+        # Validate a pending request normally.
+        validate_absence(
+            db=db,
+            employee_id=employee_id,
+            absence_type_id=absence_type_id,
+            start_date=final_start_date,
+            end_date=final_end_date,
+        )
+
+    # Apply the supplied changes only after validation succeeds.
     for field, value in update_data.items():
         setattr(absence_request, field, value)
 
-    db.commit()
-    db.refresh(absence_request)
+    # An amended approved request must receive fresh approval.
+    if was_approved:
+        absence_request.status = AbsenceRequestStatus.PENDING
+
+    try:
+        db.commit()
+        db.refresh(absence_request)
+    except Exception:
+        db.rollback()
+        raise
 
     return absence_request
+
+
 
 
 def cancel_absence_request(
@@ -307,7 +347,7 @@ def cancel_absence_request(
     employee_id: int,
     absence_request_id: int,
 ) -> AbsenceRequest:
-    """Cancel an employee's pending absence request."""
+    """Cancel an employee's pending or approved absence request."""
 
     absence_request = get_absence_request(
         db,
@@ -315,19 +355,36 @@ def cancel_absence_request(
         absence_request_id,
     )
 
-    # Only pending requests can be cancelled.
-    if absence_request.status != AbsenceRequestStatus.PENDING:
+    if absence_request.status not in (
+        AbsenceRequestStatus.PENDING,
+        AbsenceRequestStatus.APPROVED,
+    ):
         raise ApiError(
             400,
             VALIDATION_ERROR,
-            "Only pending absence requests can be cancelled.",
+            "Only pending or approved absence requests can be cancelled.",
         )
 
-    # Change status instead of deleting the record.
-    absence_request.status = AbsenceRequestStatus.CANCELLED
+    try:
+        # Approved requests have already deducted entitlement.
+        if absence_request.status == AbsenceRequestStatus.APPROVED:
+            revert_approved_absence(
+                db=db,
+                employee_id=employee_id,
+                absence_type_id=absence_request.absence_type_id,
+                start_date=absence_request.start_date,
+                end_date=absence_request.end_date,
+            )
 
-    db.commit()
-    db.refresh(absence_request)
+        # Keep the record and change its status.
+        absence_request.status = AbsenceRequestStatus.CANCELLED
+
+        db.commit()
+        db.refresh(absence_request)
+
+    except Exception:
+        db.rollback()
+        raise
 
     return absence_request
 
@@ -336,7 +393,7 @@ def list_active_absence_types(db: Session) -> list[AbsenceType]:
     """Return all active absence types."""
 
     return db.query(AbsenceType).filter(
-        AbsenceType.is_active.is_(True),
+        AbsenceType.is_active.is_(True)
     ).order_by(
         AbsenceType.name
     ).all()

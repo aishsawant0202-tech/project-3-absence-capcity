@@ -65,7 +65,7 @@ export default function DoctorNotesPage() {
   }
 
   return (
-    <section>
+    <section className="doctor-notes-page">
       <div className="page-head">
         <h2>Doctor's notes</h2>
       </div>

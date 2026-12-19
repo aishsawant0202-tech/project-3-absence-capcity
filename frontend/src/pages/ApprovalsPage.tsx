@@ -40,7 +40,7 @@ export default function ApprovalsPage({ isHr, message, onOpen }: Props) {
   }, [load]);
 
   return (
-    <section>
+    <section className="approvals-page">
       <div className="page-head">
         <h2>Approvals</h2>
       </div>

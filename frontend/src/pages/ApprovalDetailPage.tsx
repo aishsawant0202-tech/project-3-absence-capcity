@@ -66,7 +66,7 @@ export default function ApprovalDetailPage({ onDecided }: Props) {
 
   const d = detail;
   return (
-    <section>
+    <section className="approval-detail-page">
       {back}
       <div className="page-head">
         <h2>{d.employeeName}: {d.absenceTypeName}</h2>
