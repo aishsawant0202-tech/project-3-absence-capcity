@@ -1,0 +1,35 @@
+# nginx for the frontend container (Member 3, Sprint 3, US-S3-05)
+# ${BACKEND_URL} is filled in from the environment when the container starts.
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Uploaded doctor's notes can be up to 5 MB (sent as base64, so a bit bigger)
+    client_max_body_size 8m;
+
+    # API calls go to the backend; the browser only sees this address (no CORS needed)
+    location /api/ {
+        proxy_pass ${BACKEND_URL};
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;                     # needed when BACKEND_URL is https (Azure)
+        proxy_set_header Host $proxy_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;    # same ID in the nginx and backend logs
+        proxy_read_timeout 60s;
+    }
+
+    # React router: every other path loads the app (e.g. /entitlements after a refresh)
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # Built files have a hash in their name, so the browser may keep them long
+    location /assets/ {
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+}
