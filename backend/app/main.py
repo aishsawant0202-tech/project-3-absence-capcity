@@ -23,12 +23,9 @@ from app.routers import notifications
 app.include_router(notifications.router)  # In-app notifications for approval decisions (Member 3)
 app.include_router(employee_capacity_forecast.router)
 
-@app.get("/health", tags=["Health"])
-def health_check() -> dict[str, str]:
-    return {
-        "status": "ok",
-        "service": "absence-capacity-api",
-    }
+# GET /health: checks the API and the database (Member 3, Sprint 3, US-S3-07)
+from app.routers import health
+app.include_router(health.router)
 
 
 @app.get("/", include_in_schema=False)
