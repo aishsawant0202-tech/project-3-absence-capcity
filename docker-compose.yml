@@ -1,18 +1,23 @@
+# Whole application in containers (Member 3, Sprint 3, US-S3-05)
+#   1. copy .env.example to .env and set your own values (never commit .env)
+#   2. docker compose up --build
+#   3. open http://localhost:5173  (API docs: http://localhost:8000/docs)
+# Values come from .env; the defaults after ":-" are only for local development.
 services:
   db:
     image: postgres:16
     container_name: absence-capacity-db
     restart: unless-stopped
     environment:
-      POSTGRES_DB: absence_capacity
-      POSTGRES_USER: app_user
-      POSTGRES_PASSWORD: change_me_local
+      POSTGRES_DB: ${POSTGRES_DB:-absence_capacity}
+      POSTGRES_USER: ${POSTGRES_USER:-app_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local}
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql/data   # data stays when containers restart
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app_user -d absence_capacity"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-app_user} -d ${POSTGRES_DB:-absence_capacity}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -20,10 +25,20 @@ services:
   backend:
     build: ./backend
     container_name: absence-capacity-backend
+    restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+psycopg://app_user:change_me_local@db:5432/absence_capacity
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app_user}:${POSTGRES_PASSWORD:-change_me_local}@db:5432/${POSTGRES_DB:-absence_capacity}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env (see .env.example)}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      YEAR_END_JOB: ${YEAR_END_JOB:-on}
     ports:
       - "8000:8000"
+    healthcheck:   # same check as in the Dockerfile, but faster for local start-up
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
     depends_on:
       db:
         condition: service_healthy
@@ -31,12 +46,14 @@ services:
   frontend:
     build: ./frontend
     container_name: absence-capacity-frontend
+    restart: unless-stopped
     environment:
-      API_PROXY_TARGET: http://backend:8000   # vite.config.ts forwards /api to the backend container
+      BACKEND_URL: http://backend:8000   # nginx forwards /api to the backend container
     ports:
-      - "5173:5173"
+      - "5173:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres_data:
