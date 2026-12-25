@@ -10,6 +10,11 @@ app = FastAPI(
 )
 register_error_handlers(app)  # every error -> {"error": {"code", "message", "details"}} (contract v2, 1.2)
 
+# JSON logs, request IDs and one log line per request (Member 3, Sprint 3, US-S3-08)
+from app.observability import add_request_logging, configure_logging
+configure_logging()
+add_request_logging(app)
+
 app.include_router(teams.router)
 app.include_router(capacity_calendar.router) 
 app.include_router(coverage.router)

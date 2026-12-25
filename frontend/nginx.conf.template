@@ -1,5 +1,20 @@
 # nginx for the frontend container (Member 3, Sprint 3, US-S3-05)
 # ${BACKEND_URL} is filled in from the environment when the container starts.
+
+# JSON access log with the same request_id the backend logs (US-S3-08).
+# $uri has no query string, so no search terms or personal data end up in the log.
+log_format json_access escape=json
+    '{"timestamp":"$time_iso8601","level":"INFO","logger":"nginx",'
+    '"message":"$request_method $uri $status","request_id":"$request_id",'
+    '"method":"$request_method","path":"$uri","status":$status,'
+    '"duration_s":$request_time,"bytes":$body_bytes_sent}';
+
+# Do not log the container's own healthcheck (wget every 30 s)
+map $http_user_agent $log_request {
+    ~*wget  0;
+    default 1;
+}
+
 server {
     listen 80;
     server_name _;
@@ -8,6 +23,8 @@ server {
 
     # Uploaded doctor's notes can be up to 5 MB (sent as base64, so a bit bigger)
     client_max_body_size 8m;
+
+    access_log /var/log/nginx/access.log json_access if=$log_request;
 
     # API calls go to the backend; the browser only sees this address (no CORS needed)
     location /api/ {
