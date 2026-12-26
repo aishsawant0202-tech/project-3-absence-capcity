@@ -1,0 +1,70 @@
+/**
+ * External expert requests to Group 6 (Member 3, Sprint 3, US-S3-02).
+ * The backend talks to Group 6; the browser only talks to our backend.
+ */
+import { apiRequest } from "./client";
+
+export type SeniorityLevel = "JUNIOR" | "SENIOR" | "EXPERT";
+
+/** NOT_SENT = saved here, not at Group 6 yet. The others are Group 6's status. */
+export type ExternalRequestStatus =
+  | "NOT_SENT" | "DRAFT" | "APPROVED" | "REJECTED" | "SENT" | "ORDERED" | "CANCELLED";
+
+export interface ExternalExpertRequest {
+  id: number;
+  teamId: number;
+  gapReference: string;
+  positionNo: number;
+  sourceReference: string;
+  roleId: string;
+  roleName: string | null;
+  seniorityLevel: SeniorityLevel;
+  startDate: string;
+  endDate: string;
+  fte: string;               // decimal as text, e.g. "1.00"
+  volumePersonDays: string;
+  responseDeadline: string;
+  status: ExternalRequestStatus;
+  group6RequestId: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExternalExpertRequestCreate {
+  roleId: string;
+  roleName?: string | null;
+  seniorityLevel: SeniorityLevel;
+  startDate: string;
+  endDate: string;
+  fte: number;               // whole gap: 0.5, 1.0, 1.5 ...
+  responseDeadline: string;
+}
+
+export interface Group6Role {
+  id: string;
+  name: string;
+}
+
+export interface Group6Catalogue {
+  categories: { id: string; name: string; roles: Group6Role[] }[];
+}
+
+export function listExternalExpertRequests(teamId: number): Promise<ExternalExpertRequest[]> {
+  return apiRequest<ExternalExpertRequest[]>("GET", `/api/v1/teams/${teamId}/external-expert-requests`);
+}
+
+export function createExternalExpertRequests(
+  teamId: number,
+  data: ExternalExpertRequestCreate,
+): Promise<ExternalExpertRequest[]> {
+  return apiRequest<ExternalExpertRequest[]>("POST", `/api/v1/teams/${teamId}/external-expert-requests`, data);
+}
+
+export function retryExternalExpertRequest(requestId: number): Promise<ExternalExpertRequest> {
+  return apiRequest<ExternalExpertRequest>("POST", `/api/v1/external-expert-requests/${requestId}/retry`);
+}
+
+export function getGroup6Catalogue(): Promise<Group6Catalogue> {
+  return apiRequest<Group6Catalogue>("GET", "/api/v1/external-experts/catalogue");
+}

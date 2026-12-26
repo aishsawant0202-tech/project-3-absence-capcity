@@ -33,6 +33,7 @@ import TeamsPage from "./pages/TeamsPage";
 import AbsencesPage from "./pages/AbsencesPage";
 import TeamAbsenceCalendarPage from "./pages/TeamAbsenceCalendarPage";
 import CoverPlanningPage from "./pages/CoverPlanningPage";
+import ExternalExpertsPage from "./pages/ExternalExpertsPage";
 import "./pages/cover-planning.css";
 import ApprovalsPage from "./pages/ApprovalsPage";
 import ApprovalDetailPage from "./pages/ApprovalDetailPage";
@@ -173,6 +174,12 @@ function App() {
           {user.role === "TEAM_LEAD" && (
             <NavLink to="/cover-planning">
               Cover Planning
+            </NavLink>
+          )}
+
+          {user.role === "TEAM_LEAD" && (
+            <NavLink to="/external-experts">
+              External experts
             </NavLink>
           )}
 
@@ -318,6 +325,14 @@ function App() {
               <Route
                 path="/cover-planning"
                 element={<CoverPlanningPage user={demoUser} />}
+              />
+            )}
+
+            {/* External experts from Group 6 (Member 3, Sprint 3, US-S3-02) */}
+            {user.role === "TEAM_LEAD" && (
+              <Route
+                path="/external-experts"
+                element={<ExternalExpertsPage user={demoUser} />}
               />
             )}
 
