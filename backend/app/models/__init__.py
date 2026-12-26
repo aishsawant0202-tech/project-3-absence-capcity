@@ -38,3 +38,5 @@ from app.models.medical_certificate import MedicalCertificate
 __all__.append("MedicalCertificate")
 from app.models.medical_certificate_file import MedicalCertificateFile
 __all__.append("MedicalCertificateFile")
+from app.models.external_expert_request import ExternalExpertRequest
+__all__.append("ExternalExpertRequest")

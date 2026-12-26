@@ -31,6 +31,10 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env (see .env.example)}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
       YEAR_END_JOB: ${YEAR_END_JOB:-on}
+      # Group 6 (External Recruiting), US-S3-02. Empty = not connected yet
+      GROUP6_BASE_URL: ${GROUP6_BASE_URL:-}
+      GROUP6_API_KEY: ${GROUP6_API_KEY:-}
+      GROUP6_REFERENCE_PREFIX: ${GROUP6_REFERENCE_PREFIX:-g3-local}
     ports:
       - "8000:8000"
     healthcheck:   # same check as in the Dockerfile, but faster for local start-up

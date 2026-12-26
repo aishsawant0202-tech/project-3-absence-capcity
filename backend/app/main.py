@@ -58,3 +58,7 @@ year_end_job.start(app)
 # Doctor's notes (eAU) for sick leave (Member 2, US-E11)
 from app.routers import medical_certificates
 app.include_router(medical_certificates.router)
+
+# External expert requests to Group 6 (Member 3, Sprint 3, US-S3-02)
+from app.routers import external_experts
+app.include_router(external_experts.router)

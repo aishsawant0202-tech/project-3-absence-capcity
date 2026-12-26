@@ -32,6 +32,8 @@ EMPLOYEE_REF_TAKEN = "EMPLOYEE_REF_TAKEN"   # 409: another employee already has 
 TEAM_INACTIVE = "TEAM_INACTIVE"             # 409: employees cannot be added to an inactive team
 # Approval codes (Member 3, Module 2)
 INVALID_STATUS = "INVALID_STATUS"           # 409: request is not PENDING any more (already decided or cancelled)
+# Group 6 integration (Member 3, Sprint 3)
+GROUP6_UNAVAILABLE = "GROUP6_UNAVAILABLE"   # 503: Group 6 not configured or not reachable
 
 # Code for an HTTPException raised without ApiError (e.g. 404 for an unknown URL)
 _CODE_BY_STATUS = {400: VALIDATION_ERROR, 401: UNAUTHENTICATED, 403: FORBIDDEN, 404: NOT_FOUND}
