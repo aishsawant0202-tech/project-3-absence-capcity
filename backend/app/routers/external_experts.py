@@ -3,6 +3,7 @@
 - POST /api/v1/teams/{team_id}/external-expert-requests   Team Lead asks for experts for a gap
 - GET  /api/v1/teams/{team_id}/external-expert-requests   Team Lead / HR: list with status
 - POST /api/v1/external-expert-requests/{id}/retry        Team Lead: send again after a failure
+- POST /api/v1/teams/{team_id}/external-expert-requests/refresh-status  status from Group 6 (US-S3-03)
 - GET  /api/v1/external-experts/catalogue                 roles and levels from Group 6 (for the form)
 """
 
@@ -13,7 +14,7 @@ from app.database import get_db
 from app.dependencies import CurrentUser, get_current_user, require_role
 from app.errors import GROUP6_UNAVAILABLE, ApiError, ErrorResponse
 from app.models import SystemRole
-from app.schemas.external_expert import ExternalExpertRequestCreate, ExternalExpertRequestRead
+from app.schemas.external_expert import ExternalExpertRequestCreate, ExternalExpertRequestRead, StatusRefreshResult
 from app.services import external_expert_service, group6_client
 
 router = APIRouter(tags=["External experts (Group 6)"])
@@ -59,6 +60,25 @@ def list_external_expert_requests(
     user: CurrentUser = Depends(get_current_user),
 ):
     return external_expert_service.list_for_team(db, user, team_id)
+
+
+@router.post(
+    "/api/v1/teams/{team_id}/external-expert-requests/refresh-status",
+    response_model=StatusRefreshResult,
+    summary="Get the current status of the team's open requests from Group 6 (Team Lead, HR Admin)",
+    description=(
+        "Asks Group 6 (GET /api/requests/{requestId}) for every DRAFT, APPROVED or SENT request. "
+        "Final statuses (REJECTED, ORDERED, CANCELLED) are not asked again. If Group 6 cannot "
+        "answer, the old status stays and `message` says why."
+    ),
+    responses=_ERRORS,
+)
+def refresh_external_expert_statuses(
+    team_id: int,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    return external_expert_service.refresh_statuses(db, user, team_id)
 
 
 @router.post(

@@ -14,7 +14,7 @@ PURPOSE
 
 import os
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.dependencies import CurrentUser
 from app.errors import FORBIDDEN, INVALID_STATUS, NOT_FOUND, TEAM_INACTIVE, VALIDATION_ERROR, ApiError
 from app.models import ExternalExpertRequest, SystemRole, Team, TeamStatus
-from app.models.external_expert_request import STATUS_NOT_SENT
+from app.models.external_expert_request import OPEN_STATUSES, STATUS_NOT_SENT
 from app.schemas.external_expert import ExternalExpertRequestCreate
 from app.services import group6_client
 from app.services.public_holidays import is_working_day
@@ -188,3 +188,44 @@ def list_for_team(db: Session, user: CurrentUser, team_id: int) -> list[External
         .order_by(ExternalExpertRequest.created_at.desc(), ExternalExpertRequest.id.desc())
     )
     return list(db.scalars(stmt).all())
+
+
+# ---------- US-S3-03: status from Group 6 ----------
+
+def refresh_statuses(db: Session, user: CurrentUser, team_id: int) -> dict:
+    """Ask Group 6 for the current status of every OPEN request of the team.
+
+    Only DRAFT, APPROVED and SENT can still change. REJECTED, ORDERED, CANCELLED are final
+    and NOT_SENT has no Group 6 request yet, so they are not asked. If Group 6 cannot answer,
+    the old status stays and we report it.
+    """
+    _require_lead_or_hr(db, user, team_id)
+    rows = [
+        row for row in list_for_team(db, user, team_id)
+        if row.status in OPEN_STATUSES and row.group6_request_id
+    ]
+    changed, failed, message = 0, 0, None
+    now = datetime.now(timezone.utc)
+    for row in rows:
+        try:
+            answer = group6_client.get_request(row.group6_request_id)
+        except group6_client.Group6Error as error:
+            failed += 1
+            message = str(error)
+            if error.kind in ("NOT_CONFIGURED", "UNREACHABLE"):
+                break  # the others would fail the same way
+            continue
+        new_status = str(answer.get("status") or row.status)
+        if new_status != row.status:
+            changed += 1
+        row.status = new_status
+        row.rejection_reason = answer.get("rejectionReason") or row.rejection_reason
+        row.status_checked_at = now
+    db.commit()
+    return {
+        "checked": len(rows),
+        "changed": changed,
+        "failed": failed,
+        "message": message,
+        "requests": list_for_team(db, user, team_id),
+    }

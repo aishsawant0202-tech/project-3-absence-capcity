@@ -51,5 +51,16 @@ class ExternalExpertRequestRead(CamelModel):
     status: str
     group6_request_id: str | None
     last_error: str | None
+    rejection_reason: str | None = None
+    status_checked_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class StatusRefreshResult(CamelModel):
+    """Result of asking Group 6 for the current status (US-S3-03)."""
+    checked: int = Field(description="Open requests we asked Group 6 about")
+    changed: int = Field(description="Requests whose status changed")
+    failed: int = Field(description="Requests Group 6 could not answer for")
+    message: str | None = Field(default=None, description="Why some could not be checked (safe text)")
+    requests: list[ExternalExpertRequestRead]

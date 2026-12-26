@@ -27,6 +27,8 @@ export interface ExternalExpertRequest {
   status: ExternalRequestStatus;
   group6RequestId: string | null;
   lastError: string | null;
+  rejectionReason: string | null;      // US-S3-03
+  statusCheckedAt: string | null;      // US-S3-03: last time we asked Group 6
   createdAt: string;
   updatedAt: string;
 }
@@ -67,4 +69,17 @@ export function retryExternalExpertRequest(requestId: number): Promise<ExternalE
 
 export function getGroup6Catalogue(): Promise<Group6Catalogue> {
   return apiRequest<Group6Catalogue>("GET", "/api/v1/external-experts/catalogue");
+}
+
+/** US-S3-03: result of asking Group 6 for the current status. */
+export interface StatusRefreshResult {
+  checked: number;
+  changed: number;
+  failed: number;
+  message: string | null;
+  requests: ExternalExpertRequest[];
+}
+
+export function refreshExternalExpertStatuses(teamId: number): Promise<StatusRefreshResult> {
+  return apiRequest<StatusRefreshResult>("POST", `/api/v1/teams/${teamId}/external-expert-requests/refresh-status`);
 }

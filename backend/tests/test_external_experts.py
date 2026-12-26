@@ -34,6 +34,13 @@ class FakeGroup6:
         self.by_reference = {}
         self.down = False
 
+    def set_status(self, request_id, status, reason=None):
+        """Group 6's Sourcing Manager approves / rejects / sends a request."""
+        for stored in self.by_reference.values():
+            if stored["requestId"] == request_id:
+                stored["status"] = status
+                stored["rejectionReason"] = reason
+
     def __call__(self, method, url, hdrs, body):
         if self.down:
             raise OSError("connection refused")
@@ -44,6 +51,12 @@ class FakeGroup6:
         if method == "GET" and url.endswith("/api/catalogue"):
             return HttpResult(200, json.dumps({"categories": [{"id": "c1", "name": "Development",
                               "roles": [{"id": "role-java", "name": "Java Developer"}]}]}).encode())
+        if method == "GET" and "/api/requests/" in url:
+            request_id = url.rsplit("/", 1)[1]
+            for stored in self.by_reference.values():
+                if stored["requestId"] == request_id:
+                    return HttpResult(200, json.dumps(stored).encode())
+            return HttpResult(404, b'{"detail": "Request not found"}')
         if method == "POST" and url.endswith("/api/requests"):
             if payload["roleId"] == "unknown-role":
                 return HttpResult(404, b'{"detail": "Role not found"}')
@@ -259,3 +272,62 @@ def test_catalogue_when_group6_is_down(client, make_employee, group6):
     r = client.get("/api/v1/external-experts/catalogue", headers=headers("TEAM_LEAD", lead.id))
     assert r.status_code == 503
     assert r.json()["error"]["code"] == "GROUP6_UNAVAILABLE"
+
+
+# ---------- US-S3-03: status from Group 6 ----------
+
+def refresh_url(team_id):
+    return f"{TEAMS_URL}/{team_id}/external-expert-requests/refresh-status"
+
+
+def test_refresh_takes_the_new_status_and_the_rejection_reason(client, make_employee, group6):
+    team, lead = create_team(client, make_employee)
+    full, part = client.post(url(team["id"]), json=body(), headers=headers("TEAM_LEAD", lead.id)).json()
+    group6.set_status(full["group6RequestId"], "APPROVED")
+    group6.set_status(part["group6RequestId"], "REJECTED", "No budget for part-time experts")
+
+    r = client.post(refresh_url(team["id"]), headers=headers("TEAM_LEAD", lead.id))
+
+    assert r.status_code == 200
+    result = r.json()
+    assert (result["checked"], result["changed"], result["failed"]) == (2, 2, 0)
+    by_id = {row["id"]: row for row in result["requests"]}
+    assert by_id[full["id"]]["status"] == "APPROVED"
+    assert by_id[part["id"]]["status"] == "REJECTED"
+    assert by_id[part["id"]]["rejectionReason"] == "No budget for part-time experts"
+    assert by_id[full["id"]]["statusCheckedAt"] is not None
+
+
+def test_final_and_not_sent_requests_are_not_asked_again(client, make_employee, group6):
+    team, lead = create_team(client, make_employee)
+    full, part = client.post(url(team["id"]), json=body(), headers=headers("TEAM_LEAD", lead.id)).json()
+    group6.set_status(full["group6RequestId"], "ORDERED")
+    client.post(refresh_url(team["id"]), headers=headers("TEAM_LEAD", lead.id))   # full becomes ORDERED
+    group6.down = True
+    client.post(url(team["id"]), json=body(fte=0.5), headers=headers("TEAM_LEAD", lead.id))  # NOT_SENT
+    group6.down = False
+    calls_before = len(group6.calls)
+
+    result = client.post(refresh_url(team["id"]), headers=headers("TEAM_LEAD", lead.id)).json()
+
+    assert result["checked"] == 1                     # only the DRAFT part-time request
+    asked = [c for c in group6.calls[calls_before:] if c[0] == "GET"]
+    assert len(asked) == 1 and asked[0][1].endswith(part["group6RequestId"])
+
+
+def test_group6_down_keeps_the_old_status(client, make_employee, group6):
+    team, lead = create_team(client, make_employee)
+    client.post(url(team["id"]), json=body(), headers=headers("TEAM_LEAD", lead.id))
+    group6.down = True
+
+    result = client.post(refresh_url(team["id"]), headers=headers("TEAM_LEAD", lead.id)).json()
+
+    assert result["failed"] == 1 and result["changed"] == 0
+    assert "cannot be reached" in result["message"]
+    assert all(row["status"] == "DRAFT" for row in result["requests"])
+
+
+def test_hr_can_refresh_but_an_employee_cannot(client, make_employee, group6):
+    team, lead = create_team(client, make_employee)
+    assert client.post(refresh_url(team["id"]), headers=headers("HR_ADMIN", 999)).status_code == 200
+    assert client.post(refresh_url(team["id"]), headers=headers("EMPLOYEE", lead.id)).status_code == 403

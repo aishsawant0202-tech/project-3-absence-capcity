@@ -21,6 +21,7 @@ const ROW: ExternalExpertRequest = {
   roleId: "role-java", roleName: "Java Developer", seniorityLevel: "SENIOR",
   startDate: "2027-03-01", endDate: "2027-03-31", fte: "1.00", volumePersonDays: "22.00",
   responseDeadline: "2027-02-10", status: "DRAFT", group6RequestId: "abc", lastError: null,
+  rejectionReason: null, statusCheckedAt: null,
   createdAt: "2026-12-26T10:00:00Z", updatedAt: "2026-12-26T10:00:00Z",
 };
 
@@ -115,5 +116,35 @@ describe("ExternalExpertsPage", () => {
 
     expect(expertsApi.retryExternalExpertRequest).toHaveBeenCalledWith(1);
     expect(await screen.findByText("Request sent to Group 6.")).toBeInTheDocument();
+  });
+
+  it("gets the current status from Group 6 and shows a rejection reason", async () => {
+    vi.mocked(expertsApi.listExternalExpertRequests).mockResolvedValue([ROW]);
+    vi.mocked(expertsApi.refreshExternalExpertStatuses).mockResolvedValue({
+      checked: 1, changed: 1, failed: 0, message: null,
+      requests: [{ ...ROW, status: "REJECTED", rejectionReason: "No budget",
+        statusCheckedAt: "2026-12-27T09:00:00Z" }],
+    });
+    render(<ExternalExpertsPage user={LEAD} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Refresh status from Group 6" }));
+
+    expect(expertsApi.refreshExternalExpertStatuses).toHaveBeenCalledWith(3);
+    expect(await screen.findByText("Checked 1 request(s) at Group 6, 1 changed.")).toBeInTheDocument();
+    expect(screen.getByText("Rejected")).toHaveClass("badge-inactive");
+    expect(screen.getByText("Reason: No budget")).toBeInTheDocument();
+  });
+
+  it("tells the lead when Group 6 could not be asked", async () => {
+    vi.mocked(expertsApi.listExternalExpertRequests).mockResolvedValue([ROW]);
+    vi.mocked(expertsApi.refreshExternalExpertStatuses).mockResolvedValue({
+      checked: 1, changed: 0, failed: 1, message: "Group 6 cannot be reached at the moment.", requests: [ROW],
+    });
+    render(<ExternalExpertsPage user={LEAD} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Refresh status from Group 6" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not check 1 request(s): Group 6 cannot be reached");
+    expect(screen.getByText("Received by Group 6")).toBeInTheDocument();
   });
 });

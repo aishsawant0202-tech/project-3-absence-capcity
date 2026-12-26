@@ -20,7 +20,8 @@ from app.database import Base
 # Our own status before Group 6 has the request. After that, status is Group 6's status
 # (DRAFT, APPROVED, REJECTED, SENT, ORDERED, CANCELLED).
 STATUS_NOT_SENT = "NOT_SENT"        # saved here, Group 6 call not done or failed (can be retried)
-
+# Group 6 statuses that can still change: only these are asked again (US-S3-03)
+OPEN_STATUSES = ("DRAFT", "APPROVED", "SENT")
 
 class ExternalExpertRequest(Base):
     __tablename__ = "external_expert_requests"
@@ -53,6 +54,9 @@ class ExternalExpertRequest(Base):
     group6_request_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     # Short reason why the call to Group 6 failed (no secrets, no answer bodies)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # US-S3-03: Group 6's reason when it rejected the request, and when we last asked Group 6
+    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

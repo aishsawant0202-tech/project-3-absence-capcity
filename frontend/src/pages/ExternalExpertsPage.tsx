@@ -6,6 +6,7 @@
  * 2. chooses a role and level from Group 6's catalogue (or types a roleId if the catalogue
  *    cannot be loaded) and sends the request,
  * 3. sees every position with its status, and can send a NOT_SENT one again.
+ * 4. asks Group 6 for the current status with "Refresh status from Group 6" (US-S3-03).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, type DemoUser } from "../api/client";
@@ -14,6 +15,7 @@ import {
   createExternalExpertRequests,
   getGroup6Catalogue,
   listExternalExpertRequests,
+  refreshExternalExpertStatuses,
   retryExternalExpertRequest,
   type ExternalExpertRequest,
   type Group6Catalogue,
@@ -55,6 +57,7 @@ export default function ExternalExpertsPage({ user }: Props) {
   const [catalogueError, setCatalogueError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -169,6 +172,28 @@ export default function ExternalExpertsPage({ user }: Props) {
     }
   }
 
+  async function handleRefreshStatus() {
+    if (!team) return;
+    setError("");
+    setSuccess("");
+    setRefreshing(true);
+    try {
+      const result = await refreshExternalExpertStatuses(team.id);
+      setRequests(result.requests);
+      if (result.checked === 0) {
+        setSuccess("No open requests to check.");
+      } else if (result.failed > 0) {
+        setError(`Could not check ${result.failed} request(s): ${result.message ?? ""}`);
+      } else {
+        setSuccess(`Checked ${result.checked} request(s) at Group 6, ${result.changed} changed.`);
+      }
+    } catch (err) {
+      setError(message(err, "Could not get the status from Group 6."));
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   if (user.role !== "TEAM_LEAD") {
     return (
       <section className="cover-planning-page">
@@ -259,7 +284,14 @@ export default function ExternalExpertsPage({ user }: Props) {
             </div>
           </form>
 
-          <h3>Requests ({requests.length})</h3>
+          <div className="page-head">
+            <h3>Requests ({requests.length})</h3>
+            {requests.length > 0 && (
+              <button type="button" onClick={() => void handleRefreshStatus()} disabled={refreshing}>
+                {refreshing ? "Checking…" : "Refresh status from Group 6"}
+              </button>
+            )}
+          </div>
           {requests.length === 0 ? <p className="empty">No external experts requested yet.</p> : (
             <div className="table-scroll">
               <table className="data-table">
@@ -284,6 +316,10 @@ export default function ExternalExpertsPage({ user }: Props) {
                           {STATUS_TEXT[row.status] ?? row.status}
                         </span>
                         {row.lastError && <div className="hint">{row.lastError}</div>}
+                        {row.rejectionReason && <div className="hint">Reason: {row.rejectionReason}</div>}
+                        {row.statusCheckedAt && (
+                          <div className="hint">Checked {new Date(row.statusCheckedAt).toLocaleString()}</div>
+                        )}
                       </td>
                       <td>
                         {row.status === "NOT_SENT" && (
