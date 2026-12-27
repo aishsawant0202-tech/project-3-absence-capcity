@@ -33,7 +33,7 @@ import TeamsPage from "./pages/TeamsPage";
 import AbsencesPage from "./pages/AbsencesPage";
 import TeamAbsenceCalendarPage from "./pages/TeamAbsenceCalendarPage";
 import CoverPlanningPage from "./pages/CoverPlanningPage";
-import "./pages/cover-planning.css";
+import CapacityOverviewPage from "./pages/CapacityOverviewPage";
 import ApprovalsPage from "./pages/ApprovalsPage";
 import ApprovalDetailPage from "./pages/ApprovalDetailPage";
 import AbsenceTypesPage from "./pages/AbsenceTypesPage";
@@ -169,6 +169,11 @@ function App() {
               Team Absence Calendar
             </NavLink>
           )}
+        {(user.role === "HR_ADMIN" || user.role === "TEAM_LEAD") && (
+  <NavLink to="/capacity-overview">
+    Capacity Overview
+  </NavLink>
+)}
 
           {user.role === "TEAM_LEAD" && (
             <NavLink to="/cover-planning">
@@ -314,6 +319,17 @@ function App() {
               element={<TeamAbsenceCalendarPage />}
             />
 
+{(user.role === "HR_ADMIN" || user.role === "TEAM_LEAD") && (
+  <Route
+    path="/capacity-overview"
+    element={
+      <CapacityOverviewPage
+        role={user.role}
+        employeeId={user.employee_id}
+      />
+    }
+  />
+)}
             {user.role === "TEAM_LEAD" && (
               <Route
                 path="/cover-planning"

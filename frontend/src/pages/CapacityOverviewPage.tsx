@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ApiError } from "../api/client";
+import "../styles/capacity.css";
 import {
   getEmployeeCapacityForecast,
   type EmployeeCapacityForecast,
@@ -21,7 +22,13 @@ function localDate(date: Date): string {
 }
 
 function formatFte(value: number): string {
-  return `${value.toFixed(2)} FTE`;
+  const numericValue = Number(value);
+
+  if (!Number.isFinite(numericValue)) {
+    return "—";
+  }
+
+  return `${numericValue.toFixed(2)} FTE`;
 }
 
 function formatDate(value: string): string {
@@ -153,12 +160,12 @@ export default function CapacityOverviewPage({ role, employeeId }: Props) {
     if (dailyCapacity.length === 0) return null;
 
     const average = (
-      selector: (value: DailyCapacity) => number,
-    ) =>
-      dailyCapacity.reduce(
-        (sum, day) => sum + selector(day),
-        0,
-      ) / dailyCapacity.length;
+  selector: (value: DailyCapacity) => number,
+) =>
+  dailyCapacity.reduce(
+    (sum, day) => sum + Number(selector(day)),
+    0,
+  ) / dailyCapacity.length;
 
     return {
       baseline: average((day) => day.baselineFte),
@@ -350,8 +357,7 @@ export default function CapacityOverviewPage({ role, employeeId }: Props) {
 
               <tbody>
                 {dailyCapacity.map((day) => {
-                  const shortfall = day.capacityGapFte < 0;
-
+                  const shortfall = Number(day.capacityGapFte) < 0;
                   return (
                     <tr
                       key={day.date}
@@ -359,23 +365,22 @@ export default function CapacityOverviewPage({ role, employeeId }: Props) {
                         shortfall ? "capacity-critical-row" : ""
                       }
                     >
-                      <td>{formatDate(day.date)}</td>
                       <td className="num">
-                        {day.baselineFte.toFixed(2)}
-                      </td>
-                      <td className="num">
-                        {day.absentFte.toFixed(2)}
-                      </td>
-                      <td className="num">
-                        {day.availableFte.toFixed(2)}
-                      </td>
-                      <td className="num">
-                        {day.minRequiredFte.toFixed(2)}
-                      </td>
-                      <td className="num">
-                        {day.capacityGapFte > 0 ? "+" : ""}
-                        {day.capacityGapFte.toFixed(2)}
-                      </td>
+  {Number(day.baselineFte).toFixed(2)}
+</td>
+<td className="num">
+  {Number(day.absentFte).toFixed(2)}
+</td>
+<td className="num">
+  {Number(day.availableFte).toFixed(2)}
+</td>
+<td className="num">
+  {Number(day.minRequiredFte).toFixed(2)}
+</td>
+<td className="num">
+  {Number(day.capacityGapFte) > 0 ? "+" : ""}
+  {Number(day.capacityGapFte).toFixed(2)}
+</td>
                       <td>
                         <span
                           className={`badge ${

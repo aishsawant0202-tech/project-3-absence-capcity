@@ -9,11 +9,18 @@ import {
 } from "../api/capacityCalendar";
 import "../styles/team-absence-calendar.css";
 
+type ViewMode = "month" | "range";
+
 function dateKey(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function parseDateKey(value: string): Date {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day);
 }
 
 function monthStart(date: Date): Date {
@@ -44,6 +51,15 @@ export default function TeamAbsenceCalendarPage() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamId, setTeamId] = useState<number | "">("");
   const [month, setMonth] = useState(() => new Date());
+
+  const [viewMode, setViewMode] = useState<ViewMode>("month");
+  const [rangeStart, setRangeStart] = useState(() =>
+    dateKey(monthStart(new Date())),
+  );
+  const [rangeEnd, setRangeEnd] = useState(() =>
+    dateKey(monthEnd(new Date())),
+  );
+
   const [entries, setEntries] = useState<TeamAbsenceCalendarEntry[]>([]);
   const [loadingTeams, setLoadingTeams] = useState(true);
   const [loadingCalendar, setLoadingCalendar] = useState(false);
@@ -79,12 +95,33 @@ export default function TeamAbsenceCalendarPage() {
     };
   }, []);
 
-  const firstDay = useMemo(() => monthStart(month), [month]);
-  const lastDay = useMemo(() => monthEnd(month), [month]);
+  const firstDay = useMemo(
+    () =>
+      viewMode === "month"
+        ? monthStart(month)
+        : parseDateKey(rangeStart),
+    [viewMode, month, rangeStart],
+  );
+
+  const lastDay = useMemo(
+    () =>
+      viewMode === "month"
+        ? monthEnd(month)
+        : parseDateKey(rangeEnd),
+    [viewMode, month, rangeEnd],
+  );
+
+  const validDateRange =
+    viewMode === "month" || rangeStart <= rangeEnd;
 
   const loadCalendar = useCallback(async () => {
-    if (teamId === "") {
+    if (teamId === "" || !validDateRange) {
       setEntries([]);
+
+      if (!validDateRange) {
+        setError("The end date must be on or after the start date.");
+      }
+
       return;
     }
 
@@ -116,14 +153,14 @@ export default function TeamAbsenceCalendarPage() {
     } finally {
       setLoadingCalendar(false);
     }
-  }, [teamId, firstDay, lastDay]);
+  }, [teamId, firstDay, lastDay, validDateRange]);
 
   useEffect(() => {
     void loadCalendar();
   }, [loadCalendar]);
 
   const handleExport = async () => {
-    if (teamId === "") return;
+    if (teamId === "" || !validDateRange) return;
 
     setExporting(true);
     setError("");
@@ -145,7 +182,6 @@ export default function TeamAbsenceCalendarPage() {
     }
   };
 
-  // Monday-first calendar grid, including adjacent-month dates.
   const calendarDays = useMemo(() => {
     const offset = (firstDay.getDay() + 6) % 7;
     const gridStart = new Date(firstDay);
@@ -160,10 +196,13 @@ export default function TeamAbsenceCalendarPage() {
     return eachDay(gridStart, final);
   }, [firstDay, lastDay]);
 
-  const monthLabel = month.toLocaleDateString(undefined, {
-    month: "long",
-    year: "numeric",
-  });
+  const monthLabel =
+    viewMode === "month"
+      ? month.toLocaleDateString(undefined, {
+          month: "long",
+          year: "numeric",
+        })
+      : `${rangeStart} to ${rangeEnd}`;
 
   const selectedTeam = teams.find((team) => team.id === teamId);
 
@@ -173,7 +212,9 @@ export default function TeamAbsenceCalendarPage() {
         <div>
           <h2>Team Absence Calendar</h2>
           <p className="team-calendar-subtitle">
-            Approved team absences for the selected month.
+            {viewMode === "month"
+              ? "Approved team absences for the selected month."
+              : "Approved team absences for your selected date range."}
           </p>
         </div>
 
@@ -182,7 +223,12 @@ export default function TeamAbsenceCalendarPage() {
             type="button"
             className="secondary-button"
             onClick={() => void handleExport()}
-            disabled={loadingTeams || exporting || teamId === ""}
+            disabled={
+              loadingTeams ||
+              exporting ||
+              teamId === "" ||
+              !validDateRange
+            }
           >
             {exporting ? "Exporting..." : "Export .ics"}
           </button>
@@ -191,7 +237,11 @@ export default function TeamAbsenceCalendarPage() {
             type="button"
             className="secondary-button"
             onClick={() => void loadCalendar()}
-            disabled={loadingCalendar || teamId === ""}
+            disabled={
+              loadingCalendar ||
+              teamId === "" ||
+              !validDateRange
+            }
           >
             Refresh
           </button>
@@ -223,53 +273,102 @@ export default function TeamAbsenceCalendarPage() {
           </select>
         </label>
 
-        <div className="team-calendar-month-controls">
+        <div className="team-calendar-view-controls">
           <button
             type="button"
-            className="secondary-button"
-            aria-label="Previous month"
-            onClick={() =>
-              setMonth(
-                (current) =>
-                  new Date(
-                    current.getFullYear(),
-                    current.getMonth() - 1,
-                    1,
-                  ),
-              )
+            className={
+              viewMode === "month"
+                ? "secondary-button active"
+                : "secondary-button"
             }
+            onClick={() => setViewMode("month")}
           >
-            ‹
-          </button>
-
-          <strong>{monthLabel}</strong>
-
-          <button
-            type="button"
-            className="secondary-button"
-            aria-label="Next month"
-            onClick={() =>
-              setMonth(
-                (current) =>
-                  new Date(
-                    current.getFullYear(),
-                    current.getMonth() + 1,
-                    1,
-                  ),
-              )
-            }
-          >
-            ›
+            Month
           </button>
 
           <button
             type="button"
-            className="secondary-button"
-            onClick={() => setMonth(new Date())}
+            className={
+              viewMode === "range"
+                ? "secondary-button active"
+                : "secondary-button"
+            }
+            onClick={() => setViewMode("range")}
           >
-            Today
+            Date Range
           </button>
         </div>
+
+        {viewMode === "range" ? (
+          <div className="team-calendar-date-range">
+            <label>
+              <span>From</span>
+              <input
+                type="date"
+                value={rangeStart}
+                onChange={(event) => setRangeStart(event.target.value)}
+              />
+            </label>
+
+            <label>
+              <span>To</span>
+              <input
+                type="date"
+                min={rangeStart}
+                value={rangeEnd}
+                onChange={(event) => setRangeEnd(event.target.value)}
+              />
+            </label>
+          </div>
+        ) : (
+          <div className="team-calendar-month-controls">
+            <button
+              type="button"
+              className="secondary-button"
+              aria-label="Previous month"
+              onClick={() =>
+                setMonth(
+                  (current) =>
+                    new Date(
+                      current.getFullYear(),
+                      current.getMonth() - 1,
+                      1,
+                    ),
+                )
+              }
+            >
+              ‹
+            </button>
+
+            <strong>{monthLabel}</strong>
+
+            <button
+              type="button"
+              className="secondary-button"
+              aria-label="Next month"
+              onClick={() =>
+                setMonth(
+                  (current) =>
+                    new Date(
+                      current.getFullYear(),
+                      current.getMonth() + 1,
+                      1,
+                    ),
+                )
+              }
+            >
+              ›
+            </button>
+
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setMonth(new Date())}
+            >
+              Today
+            </button>
+          </div>
+        )}
       </div>
 
       {error && (
@@ -306,12 +405,13 @@ export default function TeamAbsenceCalendarPage() {
             overlaps(entry, key),
           );
 
-          const inMonth = day.getMonth() === month.getMonth();
+          const inDisplayedPeriod =
+            key >= dateKey(firstDay) && key <= dateKey(lastDay);
 
           return (
             <div
               className={`team-calendar-cell${
-                inMonth ? "" : " is-outside"
+                inDisplayedPeriod ? "" : " is-outside"
               }${key === dateKey(new Date()) ? " is-today" : ""}`}
               key={key}
             >
