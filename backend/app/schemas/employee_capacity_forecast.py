@@ -41,3 +41,24 @@ class EmployeeCapacityForecastRead(CamelModel):
     period_end: date
     absences: list[EmployeeCapacityAbsenceRead]
     daily_capacity: list[DailyEmployeeCapacityRead]
+class EmployeeCapacityAbsenceV2Read(CamelModel):
+    """Approved absence with a pseudonymous employee identifier."""
+
+    absence_id: int
+    pseudonymous_employee_id: str
+    team_id: int
+    status: str
+    start_date: date
+    end_date: date
+    fte_impact: Decimal
+
+
+class EmployeeCapacityForecastV2Read(CamelModel):
+    """Capacity forecast response with pseudonymous employee IDs."""
+
+    contract_version: str = "2.0"
+    team_id: int
+    period_start: date
+    period_end: date
+    absences: list[EmployeeCapacityAbsenceV2Read]
+    daily_capacity: list[DailyEmployeeCapacityRead]

@@ -11,10 +11,12 @@ from app.dependencies import CurrentUser, require_team_lead_or_hr
 from app.errors import ErrorResponse
 from app.schemas.employee_capacity_forecast import (
     EmployeeCapacityForecastRead,
+    EmployeeCapacityForecastV2Read,
 )
 
 from app.services.employee_capacity_forecast_service import (
     get_employee_capacity_forecast,
+     get_employee_capacity_forecast_v2,
 )
 
 router = APIRouter(
@@ -52,3 +54,31 @@ def get_employee_capacity_forecast_endpoint(
     period_start=start_date,
     period_end=end_date,
 )
+@router.get(
+    "/v2/teams/{team_id}",
+    response_model=EmployeeCapacityForecastV2Read,
+    summary="Get pseudonymized employee capacity forecast",
+    description=(
+        "Provides approved absence information and daily team capacity "
+        "impact with pseudonymized employee identifiers."
+    ),
+    responses={
+        400: {"model": ErrorResponse},
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+    },
+)
+def get_employee_capacity_forecast_v2_endpoint(
+    team_id: int,
+    start_date: date = Query(...),
+    end_date: date = Query(...),
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_team_lead_or_hr),
+):
+    return get_employee_capacity_forecast_v2(
+        db=db,
+        team_id=team_id,
+        period_start=start_date,
+        period_end=end_date,
+    )
