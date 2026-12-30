@@ -1,4 +1,3 @@
-
 """Response schemas for Employee Capacity Forecast."""
 
 from datetime import date
@@ -25,6 +24,7 @@ class DailyEmployeeCapacityRead(CamelModel):
     date: date
     baseline_fte: Decimal
     absent_fte: Decimal
+    external_fte: Decimal = Decimal("0.00")   # external experts from Group 6 (US-S3-01)
     available_fte: Decimal
     min_required_fte: Decimal
     capacity_gap_fte: Decimal

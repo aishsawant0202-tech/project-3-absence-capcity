@@ -1,9 +1,9 @@
-/** US-S3-02: Team Lead requests external experts from Group 6. The API is mocked. */
+/** US-S3-01/02/03: Team Lead requests external experts from Group 6. The API is mocked. */
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as expertsApi from "../api/externalExperts";
-import type { ExternalExpertRequest } from "../api/externalExperts";
+import type { ExternalExpert, ExternalExpertRequest } from "../api/externalExperts";
 import * as teamsApi from "../api/teams";
 import * as capacityApi from "../api/capacity";
 import { ApiError } from "../api/client";
@@ -23,6 +23,13 @@ const ROW: ExternalExpertRequest = {
   responseDeadline: "2027-02-10", status: "DRAFT", group6RequestId: "abc", lastError: null,
   rejectionReason: null, statusCheckedAt: null,
   createdAt: "2026-12-26T10:00:00Z", updatedAt: "2026-12-26T10:00:00Z",
+};
+
+const EXPERT: ExternalExpert = {
+  id: 1, teamId: 3, requestId: 1, group6RequestId: "abc", orderId: "ord-1", expertId: "exp-42",
+  roleId: "role-java", roleName: "Java Developer", seniorityLevel: "SENIOR",
+  startDate: "2027-03-01", endDate: "2027-03-31", fte: "1.00", status: "ACTIVE",
+  lastEventType: "ExternalExpertSelected", updatedAt: "2026-12-30T10:00:00Z",
 };
 
 beforeEach(() => {
@@ -146,5 +153,37 @@ describe("ExternalExpertsPage", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not check 1 request(s): Group 6 cannot be reached");
     expect(screen.getByText("Received by Group 6")).toBeInTheDocument();
+  });
+
+  it("gets the selected expert from Group 6 and shows it", async () => {
+    vi.mocked(expertsApi.listExternalExpertRequests).mockResolvedValue([ROW]);
+    vi.mocked(expertsApi.listExternalExperts).mockResolvedValueOnce([]).mockResolvedValue([EXPERT]);
+    vi.mocked(expertsApi.syncGroup6Events).mockResolvedValue({
+      received: 1, applied: 1, ignored: 0, duplicates: 0, message: null,
+    });
+    render(<ExternalExpertsPage user={LEAD} />);
+
+    expect(await screen.findByText("No expert selected by Group 6 yet.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Get expert updates from Group 6" }));
+
+    expect(expertsApi.syncGroup6Events).toHaveBeenCalled();
+    expect(await screen.findByText("1 expert update(s) from Group 6 applied.")).toBeInTheDocument();
+    expect(screen.getByText("exp-42")).toBeInTheDocument();
+    expect(screen.getByText("Working in the team")).toBeInTheDocument();
+    expect(screen.getByText("Experts from Group 6 (1)")).toBeInTheDocument();
+  });
+
+  it("tells the lead when the events could not be read", async () => {
+    vi.mocked(expertsApi.listExternalExpertRequests).mockResolvedValue([ROW]);
+    vi.mocked(expertsApi.listExternalExperts).mockResolvedValue([]);
+    vi.mocked(expertsApi.syncGroup6Events).mockResolvedValue({
+      received: 0, applied: 0, ignored: 0, duplicates: 0,
+      message: "The connection to Group 6 is not configured yet.",
+    });
+    render(<ExternalExpertsPage user={LEAD} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Get expert updates from Group 6" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not get the updates from Group 6: The connection to Group 6 is not configured yet.");
   });
 });

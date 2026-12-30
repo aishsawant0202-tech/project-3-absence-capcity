@@ -83,3 +83,40 @@ export interface StatusRefreshResult {
 export function refreshExternalExpertStatuses(teamId: number): Promise<StatusRefreshResult> {
   return apiRequest<StatusRefreshResult>("POST", `/api/v1/teams/${teamId}/external-expert-requests/refresh-status`);
 }
+
+/** US-S3-01: an expert that Group 6 selected for one of our requests (no name, no rate). */
+export type ExternalExpertStatus = "ACTIVE" | "ENDED_EARLY" | "CANCELLED";
+
+export interface ExternalExpert {
+  id: number;
+  teamId: number;
+  requestId: number;
+  group6RequestId: string;
+  orderId: string;
+  expertId: string | null;
+  roleId: string | null;
+  roleName: string | null;
+  seniorityLevel: string | null;
+  startDate: string;
+  endDate: string;
+  fte: string;
+  status: ExternalExpertStatus;
+  lastEventType: string;
+  updatedAt: string;
+}
+
+export interface EventSyncResult {
+  received: number;
+  applied: number;
+  ignored: number;
+  duplicates: number;
+  message: string | null;
+}
+
+export function listExternalExperts(teamId: number): Promise<ExternalExpert[]> {
+  return apiRequest<ExternalExpert[]>("GET", `/api/v1/teams/${teamId}/external-experts`);
+}
+
+export function syncGroup6Events(): Promise<EventSyncResult> {
+  return apiRequest<EventSyncResult>("POST", "/api/v1/external-experts/sync-events");
+}

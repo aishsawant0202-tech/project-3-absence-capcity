@@ -1,4 +1,3 @@
-
 """Business rules for team capacity and approved absences."""
 from datetime import date, timedelta
 from decimal import Decimal
@@ -102,7 +101,11 @@ def get_team_daily_capacity(
     Approved absences whose types affect capacity reduce availability
     by the absent employee's FTE. An employee is deducted at most
     once per day, even if absence records overlap.
+
+    External experts from Group 6 (US-S3-01) add their FTE on the days
+    of their assignment (external_fte).
     """
+    from app.services.external_expert_events_service import counted_experts, external_fte_on
 
     if period_end < period_start:
         raise ApiError(
@@ -144,6 +147,7 @@ def get_team_daily_capacity(
     )
 
     absences = list(db.execute(absence_stmt).all())
+    external_experts = counted_experts(db, team_id, period_start, period_end)
 
     daily_results = []
     current_date = period_start
@@ -189,13 +193,15 @@ def get_team_daily_capacity(
                 Decimal("0.00"),
             )
 
-            available_fte = baseline_fte - absent_fte
+            external_fte = external_fte_on(external_experts, current_date)
+            available_fte = baseline_fte - absent_fte + external_fte
             capacity_gap_fte = available_fte - team.min_required_fte
 
             daily_results.append({
                 "date": current_date,
                 "baseline_fte": baseline_fte,
                 "absent_fte": absent_fte,
+                "external_fte": external_fte,
                 "available_fte": available_fte,
                 "min_required_fte": team.min_required_fte,
                 "capacity_gap_fte": capacity_gap_fte,
