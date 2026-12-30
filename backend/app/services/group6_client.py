@@ -6,11 +6,14 @@ The only place that talks to Group 6 over HTTP. Everything else calls these func
 Settings (environment variables, never in code or Git):
 - GROUP6_BASE_URL  address of Group 6's backend, e.g. https://<their-app>.azurecontainerapps.io
 - GROUP6_API_KEY   our key, sent in the header X-API-Key
+- GROUP6_EVENT_API_KEY  optional: our EVENT_READER key for GET /api/events (US-S3-01).
+                        Not set = GROUP6_API_KEY is used for the events too.
 
 Group 6 contract: openapi-draft-us06-us07 0.13.0-draft
 - POST /api/requests     create a request (201 new, 200 same source + sourceReference again)
 - GET  /api/requests/{id} one request with its status
 - GET  /api/catalogue     roles (roleId) and seniority levels
+- GET  /api/events?after_id=&limit=  events for Group 3, oldest first (US-S3-01, contract 0.13.0)
 
 Only the standard library is used (urllib), so the Docker image needs no new package.
 Tests replace the HTTP sender with a fake one (set_sender), so no real network is used.
@@ -66,16 +69,18 @@ def set_sender(sender: Sender | None) -> None:
     _sender = sender or _urllib_sender
 
 
-def _settings() -> tuple[str, str]:
+def _settings(key_name: str = "GROUP6_API_KEY") -> tuple[str, str]:
     base_url = os.getenv("GROUP6_BASE_URL", "").strip().rstrip("/")
-    api_key = os.getenv("GROUP6_API_KEY", "").strip()
+    api_key = os.getenv(key_name, "").strip() or os.getenv("GROUP6_API_KEY", "").strip()
     if not base_url or not api_key:
         raise Group6Error("NOT_CONFIGURED", "The connection to Group 6 is not configured yet.")
     return base_url, api_key
 
 
-def _call(method: str, path: str, payload: dict | None = None) -> tuple[int, object]:
-    base_url, api_key = _settings()
+def _call(
+    method: str, path: str, payload: dict | None = None, key_name: str = "GROUP6_API_KEY"
+) -> tuple[int, object]:
+    base_url, api_key = _settings(key_name)
     headers = {"X-API-Key": api_key, "Accept": "application/json"}
     body = None
     if payload is not None:
@@ -134,4 +139,26 @@ def get_catalogue() -> dict:
     status, data = _call("GET", "/api/catalogue")
     if status == 200 and isinstance(data, dict):
         return data
+    raise Group6Error("UNEXPECTED", f"Group 6 answered with status {status}.", status)
+
+
+def get_events(after_id: int, limit: int = 100) -> list[dict]:
+    """GET /api/events?after_id=..&limit=..: Group 6's events for us, oldest first (US-S3-01).
+
+    Group 6 answers with a list. If it is wrapped in an object (items / events / data),
+    we unpack it, so a small change on their side does not break us.
+    """
+    status, data = _call(
+        "GET", f"/api/events?after_id={int(after_id)}&limit={int(limit)}", key_name="GROUP6_EVENT_API_KEY"
+    )
+    if status == 200:
+        if isinstance(data, list):
+            return [item for item in data if isinstance(item, dict)]
+        if isinstance(data, dict):
+            for key in ("items", "events", "data", "results"):
+                if isinstance(data.get(key), list):
+                    return [item for item in data[key] if isinstance(item, dict)]
+        raise Group6Error("UNEXPECTED", "Group 6 sent the events in an unknown format.", status)
+    if status in (401, 403):
+        raise Group6Error("REJECTED", "Group 6 refused our API key for the events (EVENT_READER key needed).", status)
     raise Group6Error("UNEXPECTED", f"Group 6 answered with status {status}.", status)

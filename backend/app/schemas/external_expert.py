@@ -1,5 +1,4 @@
 """Bodies for external expert requests to Group 6 (Member 3, Sprint 3, US-S3-02)."""
-
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
@@ -64,3 +63,37 @@ class StatusRefreshResult(CamelModel):
     failed: int = Field(description="Requests Group 6 could not answer for")
     message: str | None = Field(default=None, description="Why some could not be checked (safe text)")
     requests: list[ExternalExpertRequestRead]
+
+
+# ---------- US-S3-01: experts selected by Group 6 ----------
+
+class ExternalExpertRead(CamelModel):
+    """An expert Group 6 selected for one of our requests. No name, no rate (Group 6 sends none)."""
+
+    model_config = CamelModel.model_config | {"from_attributes": True}
+
+    id: int
+    team_id: int
+    request_id: int
+    group6_request_id: str
+    order_id: str
+    expert_id: str | None
+    role_id: str | None
+    role_name: str | None
+    seniority_level: str | None
+    start_date: date
+    end_date: date
+    fte: Decimal
+    status: str                 # ACTIVE, ENDED_EARLY, CANCELLED
+    last_event_type: str
+    updated_at: datetime
+
+
+class EventSyncResult(CamelModel):
+    """Answer of 'get updates from Group 6'."""
+
+    received: int       # events Group 6 sent
+    applied: int        # changed our data
+    ignored: int        # not for one of our requests
+    duplicates: int     # already processed before (same idempotencyKey)
+    message: str | None = None   # why Group 6 could not be asked, if so

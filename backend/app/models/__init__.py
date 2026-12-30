@@ -40,3 +40,5 @@ from app.models.medical_certificate_file import MedicalCertificateFile
 __all__.append("MedicalCertificateFile")
 from app.models.external_expert_request import ExternalExpertRequest
 __all__.append("ExternalExpertRequest")
+from app.models.external_expert import ExternalExpert, Group6Event
+__all__.extend(["ExternalExpert", "Group6Event"])

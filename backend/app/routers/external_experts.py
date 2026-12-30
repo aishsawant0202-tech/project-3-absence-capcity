@@ -5,6 +5,8 @@
 - POST /api/v1/external-expert-requests/{id}/retry        Team Lead: send again after a failure
 - POST /api/v1/teams/{team_id}/external-expert-requests/refresh-status  status from Group 6 (US-S3-03)
 - GET  /api/v1/external-experts/catalogue                 roles and levels from Group 6 (for the form)
+- POST /api/v1/external-experts/sync-events               read Group 6's expert events (US-S3-01)
+- GET  /api/v1/teams/{team_id}/external-experts           experts selected for the team (US-S3-01)
 """
 
 from fastapi import APIRouter, Depends
@@ -14,8 +16,14 @@ from app.database import get_db
 from app.dependencies import CurrentUser, get_current_user, require_role
 from app.errors import GROUP6_UNAVAILABLE, ApiError, ErrorResponse
 from app.models import SystemRole
-from app.schemas.external_expert import ExternalExpertRequestCreate, ExternalExpertRequestRead, StatusRefreshResult
-from app.services import external_expert_service, group6_client
+from app.schemas.external_expert import (
+    EventSyncResult,
+    ExternalExpertRead,
+    ExternalExpertRequestCreate,
+    ExternalExpertRequestRead,
+    StatusRefreshResult,
+)
+from app.services import external_expert_events_service, external_expert_service, group6_client
 
 router = APIRouter(tags=["External experts (Group 6)"])
 
@@ -107,3 +115,38 @@ def get_group6_catalogue(
         return group6_client.get_catalogue()
     except group6_client.Group6Error as error:
         raise ApiError(503, GROUP6_UNAVAILABLE, str(error))
+
+
+# ---------- US-S3-01: experts selected by Group 6 ----------
+
+@router.post(
+    "/api/v1/external-experts/sync-events",
+    response_model=EventSyncResult,
+    summary="Get the expert events from Group 6 (Team Lead, HR Admin)",
+    description=(
+        "Reads GET /api/events?after_id=... at Group 6 and applies ExternalExpertSelected, "
+        "ExternalExpertChanged and ExternalExpertCancelled for our requests. An event that was "
+        "already processed (same idempotencyKey) is skipped. Selected experts add their FTE "
+        "(from our request: 1.0 or 0.5) to the team capacity."
+    ),
+    responses={401: _ERRORS[401], 403: _ERRORS[403]},
+)
+def sync_group6_events(
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    return external_expert_events_service.sync_events(db, user)
+
+
+@router.get(
+    "/api/v1/teams/{team_id}/external-experts",
+    response_model=list[ExternalExpertRead],
+    summary="External experts selected for a team (Team Lead of the team, HR Admin)",
+    responses=_ERRORS,
+)
+def list_team_external_experts(
+    team_id: int,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    return external_expert_events_service.list_for_team(db, user, team_id)
