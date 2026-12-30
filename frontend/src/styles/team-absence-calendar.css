@@ -314,3 +314,45 @@
     font-size: 0.9rem;
   }
 }
+.team-calendar-view-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.team-calendar-view-controls .active {
+  background: #293f78;
+  color: white;
+}
+
+.team-calendar-date-range {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.team-calendar-date-range label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.team-calendar-date-range input {
+  padding: 10px 12px;
+  border: 1px solid #d5dbe5;
+  border-radius: 9px;
+  font: inherit;
+}
+
+@media (max-width: 700px) {
+  .team-calendar-view-controls,
+  .team-calendar-date-range {
+    width: 100%;
+  }
+
+  .team-calendar-date-range label {
+    flex: 1;
+    min-width: 130px;
+  }
+}

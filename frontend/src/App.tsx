@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import {
   Link,
@@ -34,6 +33,7 @@ import AbsencesPage from "./pages/AbsencesPage";
 import TeamAbsenceCalendarPage from "./pages/TeamAbsenceCalendarPage";
 import CoverPlanningPage from "./pages/CoverPlanningPage";
 import ExternalExpertsPage from "./pages/ExternalExpertsPage";
+import CapacityOverviewPage from "./pages/CapacityOverviewPage";
 import "./pages/cover-planning.css";
 import ApprovalsPage from "./pages/ApprovalsPage";
 import ApprovalDetailPage from "./pages/ApprovalDetailPage";
@@ -170,6 +170,11 @@ function App() {
               Team Absence Calendar
             </NavLink>
           )}
+        {(user.role === "HR_ADMIN" || user.role === "TEAM_LEAD") && (
+  <NavLink to="/capacity-overview">
+    Capacity Overview
+  </NavLink>
+)}
 
           {user.role === "TEAM_LEAD" && (
             <NavLink to="/cover-planning">
@@ -321,6 +326,17 @@ function App() {
               element={<TeamAbsenceCalendarPage />}
             />
 
+{(user.role === "HR_ADMIN" || user.role === "TEAM_LEAD") && (
+  <Route
+    path="/capacity-overview"
+    element={
+      <CapacityOverviewPage
+        role={user.role}
+        employeeId={user.employee_id}
+      />
+    }
+  />
+)}
             {user.role === "TEAM_LEAD" && (
               <Route
                 path="/cover-planning"
