@@ -10,6 +10,11 @@ app = FastAPI(
 )
 register_error_handlers(app)  # every error -> {"error": {"code", "message", "details"}} (contract v2, 1.2)
 
+# JSON logs, request IDs and one log line per request (Member 3, Sprint 3, US-S3-08)
+from app.observability import add_request_logging, configure_logging
+configure_logging()
+add_request_logging(app)
+
 app.include_router(teams.router)
 app.include_router(capacity_calendar.router) 
 app.include_router(coverage.router)
@@ -23,12 +28,9 @@ from app.routers import notifications
 app.include_router(notifications.router)  # In-app notifications for approval decisions (Member 3)
 app.include_router(employee_capacity_forecast.router)
 
-@app.get("/health", tags=["Health"])
-def health_check() -> dict[str, str]:
-    return {
-        "status": "ok",
-        "service": "absence-capacity-api",
-    }
+# GET /health: checks the API and the database (Member 3, Sprint 3, US-S3-07)
+from app.routers import health
+app.include_router(health.router)
 
 
 @app.get("/", include_in_schema=False)
@@ -56,3 +58,7 @@ year_end_job.start(app)
 # Doctor's notes (eAU) for sick leave (Member 2, US-E11)
 from app.routers import medical_certificates
 app.include_router(medical_certificates.router)
+
+# External expert requests to Group 6 (Member 3, Sprint 3, US-S3-02)
+from app.routers import external_experts
+app.include_router(external_experts.router)

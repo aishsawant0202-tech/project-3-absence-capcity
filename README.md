@@ -149,7 +149,21 @@ RETURNING id, first_name;
 
 **Tip:** 403 where you expected 409 → that employee id is not the lead of this team.
 
-## 6. Start everything with Docker (optional)
+## 6. Start everything with Docker
+
+**1. Settings (only once).** Copy the example file and set your own values. Never commit `.env`.
+
+```powershell
+copy .env.example .env
+```
+
+Then put a long random secret into `.env` (the secret is not shown on screen):
+
+```powershell
+backend\.venv\Scripts\python -c "import secrets,pathlib; p=pathlib.Path('.env'); p.write_text(p.read_text().replace('replace_with_a_long_random_secret_of_at_least_32_characters', secrets.token_urlsafe(48))); print('OK: secret set' if 'replace_with' not in p.read_text() else 'NOT SET')"
+```
+
+**2. Build and start:**
 
 ```powershell
 docker compose up --build
@@ -157,15 +171,22 @@ docker compose up --build
 
 This builds and starts PostgreSQL, the backend and the frontend. The backend container runs
 `alembic upgrade head` first, so the tables are created in the (new, empty) Docker database.
+The frontend is a production build served by nginx, which forwards `/api` to the backend.
 
-- Frontend: http://localhost:5173 · Swagger UI: http://localhost:8000/docs · PostgreSQL: port `5432`
-- The first start takes a few minutes (downloads and `npm install`). Wait until the log shows
-  `Uvicorn running on http://0.0.0.0:8000` and Vite's `Local: http://localhost:5173/`.
-- The Docker database is **separate** from a PostgreSQL installed on Windows: add the test data (section 5.2)
-  again, connecting pgAdmin to `localhost:5432` with user `app_user` / password `change_me_local`.
+- Frontend: http://localhost:5173 · Swagger UI: http://localhost:8000/docs · Health: http://localhost:8000/health
+- `docker compose ps` shows `healthy` for all three containers when everything runs.
+- Database data stays in the Docker volume `postgres_data` when containers restart
+  (`docker compose down` keeps it; only `docker compose down -v` deletes it).
+- Test data in the Docker database (local only, well-known passwords):
+  `docker compose exec backend python seed_absence_types.py`,
+  `docker compose exec backend python create_test_user.py` (HR Admin `testuser`) and
+  `docker compose exec backend python create_test_team_lead.py` (Team Lead `teamlead`).
+- The Docker database is **separate** from a PostgreSQL installed on Windows. pgAdmin: `localhost:5432`,
+  user and password from your `.env`.
 - **Stop the Windows PostgreSQL service first**, or both want port 5432 (`port is already allocated`).
 - If a page does not open: `docker compose ps` shows which container is not running, and
   `docker compose logs backend` / `docker compose logs frontend` shows why.
+- For development with hot reload, keep using `npm run dev` and `uvicorn --reload` (sections 3 and 4).
 
 ## 7. Git initialisation
 

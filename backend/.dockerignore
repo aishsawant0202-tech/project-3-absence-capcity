@@ -1,5 +1,15 @@
-# Local files that must not go into the image
-.venv
-__pycache__
-.pytest_cache
+# Keep the image small and free of secrets (Member 3, Sprint 3, US-S3-05)
 .env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+tests/
+docs/
+*.dump
+*.sql.gz
