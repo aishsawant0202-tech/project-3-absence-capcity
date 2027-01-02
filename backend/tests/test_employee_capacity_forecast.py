@@ -244,3 +244,170 @@ def test_invalid_date_range_returns_400(
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+V2_URL = "/api/v1/integrations/employee-capacity/v2/teams"
+
+
+def forecast_v2_request(client, team_id, role, employee_id):
+    return client.get(
+        f"{V2_URL}/{team_id}",
+        params={
+            "start_date": "2026-12-07",
+            "end_date": "2026-12-11",
+        },
+        headers=headers(role, employee_id),
+    )
+
+
+def test_v2_forecast_returns_pseudonymous_employee_id(
+    client, db, make_employee, monkeypatch
+):
+    monkeypatch.setenv(
+        "GROUP5_PSEUDONYMIZATION_SECRET",
+        "test-secret-for-group5",
+    )
+
+    team, lead = create_forecast_team(client, make_employee)
+    absence_type = create_absence_type(db)
+
+    add_forecast_absence(
+        db=db,
+        employee_id=lead.id,
+        absence_type_id=absence_type.id,
+        status=AbsenceRequestStatus.APPROVED,
+        start=date(2026, 12, 7),
+        end=date(2026, 12, 11),
+    )
+
+    response = forecast_v2_request(
+        client, team["id"], "TEAM_LEAD", lead.id
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["contractVersion"] == "2.0"
+    assert data["teamId"] == team["id"]
+    assert data["periodStart"] == "2026-12-07"
+    assert data["periodEnd"] == "2026-12-11"
+
+    assert len(data["absences"]) == 1
+
+    absence = data["absences"][0]
+
+    assert "pseudonymousEmployeeId" in absence
+    assert "employeeId" not in absence
+    assert absence["pseudonymousEmployeeId"].startswith("EMP-")
+    assert len(absence["pseudonymousEmployeeId"]) == 68
+
+    assert absence["teamId"] == team["id"]
+    assert absence["status"] == AbsenceRequestStatus.APPROVED.value
+
+    assert len(data["dailyCapacity"]) > 0
+    assert "availableFte" in data["dailyCapacity"][0]
+    assert "minRequiredFte" in data["dailyCapacity"][0]
+    assert "capacityGapFte" in data["dailyCapacity"][0]
+
+
+def test_v2_forecast_requires_team_lead_or_hr_admin(
+    client, db, make_employee, monkeypatch
+):
+    monkeypatch.setenv(
+        "GROUP5_PSEUDONYMIZATION_SECRET",
+        "test-secret-for-group5",
+    )
+
+    team, lead = create_forecast_team(client, make_employee)
+    employee = make_employee()
+
+    response = forecast_v2_request(
+        client, team["id"], "EMPLOYEE", employee.id
+    )
+
+    assert response.status_code == 403
+
+GROUP5_URL = "/api/v1/integrations/employee-capacity/group5/teams"
+
+
+def group5_request(client, api_key=None):
+    request_headers = {}
+
+    if api_key is not None:
+        request_headers["X-API-Key"] = api_key
+
+    return client.get(
+        GROUP5_URL,
+        params={
+            "start_date": "2026-12-07",
+            "end_date": "2026-12-11",
+        },
+        headers=request_headers,
+    )
+
+
+def test_group5_endpoint_requires_api_key(client, monkeypatch):
+    monkeypatch.setenv("GROUP5_API_KEY", "test-group5-secret")
+
+    response = group5_request(client)
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHENTICATED"
+
+
+def test_group5_endpoint_rejects_invalid_api_key(client, monkeypatch):
+    monkeypatch.setenv("GROUP5_API_KEY", "test-group5-secret")
+
+    response = group5_request(client, "incorrect-key")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHENTICATED"
+
+
+def test_group5_endpoint_rejects_request_when_server_key_is_unconfigured(
+    client, monkeypatch
+):
+    monkeypatch.delenv("GROUP5_API_KEY", raising=False)
+
+    response = group5_request(client, "any-key")
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "GROUP5_UNAVAILABLE"
+
+
+def test_group5_endpoint_returns_aggregate_capacity(
+    client, make_employee, monkeypatch
+):
+    monkeypatch.setenv("GROUP5_API_KEY", "test-group5-secret")
+
+    team, _ = create_forecast_team(client, make_employee)
+
+    response = group5_request(client, "test-group5-secret")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["contractVersion"] == "3.0"
+    assert data["periodStart"] == "2026-12-07"
+    assert data["periodEnd"] == "2026-12-11"
+
+    team_report = next(
+        item for item in data["teams"]
+        if item["teamId"] == team["id"]
+    )
+
+    assert len(team_report["dailyCapacity"]) == 5
+
+    daily = team_report["dailyCapacity"][0]
+
+    assert "baselineFte" in daily
+    assert "absentFte" in daily
+    assert "availableFte" in daily
+    assert "minRequiredFte" in daily
+    assert "capacityGapFte" in daily
+    assert "activeEmployeeCount" in daily
+
+    assert "absences" not in data
+    assert "employeeId" not in response.text
+    assert "pseudonymousEmployeeId" not in response.text

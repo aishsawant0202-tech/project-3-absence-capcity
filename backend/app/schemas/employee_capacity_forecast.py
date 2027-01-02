@@ -62,3 +62,19 @@ class EmployeeCapacityForecastV2Read(CamelModel):
     period_end: date
     absences: list[EmployeeCapacityAbsenceV2Read]
     daily_capacity: list[DailyEmployeeCapacityRead]
+
+
+class Group5TeamCapacityRead(CamelModel):
+    """Aggregated capacity report for one team."""
+
+    team_id: int
+    daily_capacity: list[DailyEmployeeCapacityRead]
+
+
+class Group5CapacityReportRead(CamelModel):
+    """Aggregate-only capacity report for Group 5."""
+
+    contract_version: str = "3.0"
+    period_start: date
+    period_end: date
+    teams: list[Group5TeamCapacityRead]

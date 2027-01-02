@@ -7,16 +7,22 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.dependencies import CurrentUser, require_team_lead_or_hr
+from app.dependencies import (
+    CurrentUser,
+    require_group5_api_key,
+    require_team_lead_or_hr,
+)
 from app.errors import ErrorResponse
 from app.schemas.employee_capacity_forecast import (
     EmployeeCapacityForecastRead,
     EmployeeCapacityForecastV2Read,
+    Group5CapacityReportRead,
 )
 
 from app.services.employee_capacity_forecast_service import (
     get_employee_capacity_forecast,
      get_employee_capacity_forecast_v2,
+      get_group5_capacity_report,
 )
 
 router = APIRouter(
@@ -79,6 +85,31 @@ def get_employee_capacity_forecast_v2_endpoint(
     return get_employee_capacity_forecast_v2(
         db=db,
         team_id=team_id,
+        period_start=start_date,
+        period_end=end_date,
+    )
+@router.get(
+    "/group5/teams",
+    response_model=Group5CapacityReportRead,
+    summary="Get aggregate team capacity report for Group 5",
+    description=(
+        "Provides daily aggregate capacity information for all active teams. "
+        "Does not expose employee identifiers or individual absence records."
+    ),
+    responses={
+        400: {"model": ErrorResponse},
+        401: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def get_group5_capacity_report_endpoint(
+    start_date: date = Query(...),
+    end_date: date = Query(...),
+    db: Session = Depends(get_db),
+    api_key: None = Depends(require_group5_api_key),
+):
+    return get_group5_capacity_report(
+        db=db,
         period_start=start_date,
         period_end=end_date,
     )

@@ -2,9 +2,10 @@
 """Shared request dependencies for authentication and authorization."""
 
 from dataclasses import dataclass
-
+import hmac
+import os
 import jwt
-from fastapi import Depends
+from fastapi import Depends, Header
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -146,3 +147,24 @@ def require_team_lead_or_hr(
         )
 
     return team
+
+def require_group5_api_key(
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+) -> None:
+    """Authenticate Group 5 using a dedicated read-only integration API key."""
+
+    expected_key = os.getenv("GROUP5_API_KEY")
+
+    if not expected_key:
+        raise ApiError(
+            503,
+            "GROUP5_UNAVAILABLE",
+            "Group 5 integration authentication is not configured.",
+        )
+
+    if not x_api_key or not hmac.compare_digest(x_api_key, expected_key):
+        raise ApiError(
+            401,
+            UNAUTHENTICATED,
+            "Invalid or missing Group 5 API key.",
+        )
